@@ -1,0 +1,52 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "tesseracted/coder",
+  "providers": {
+    "tesseracted": {
+      "name": "Tesseracted",
+      "env": [
+        "TESSERACT_API_KEY"
+      ],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "{env:TESSERACT_BASE_URL}/v1",
+        "apiKey": "{env:TESSERACT_API_KEY}"
+      },
+      "models": {
+        "coder": {
+          "name": "Kimi K3.1 Pro",
+          "modelID": "tesseracted-labs-gmbh/moonshotai/Kimi-K3.1-Pro",
+          "capabilities": {
+            "tools": true,
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          }
+        },
+        "code-review": {
+          "name": "GLM 5.3 Code Review",
+          "modelID": "tesseracted-labs-gmbh/zai-org/GLM-5.3",
+          "capabilities": {
+            "tools": true,
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "instructions": [
+    "CLAUDE.md",
+    "docs/requirements.md",
+    "docs/check_catalouge.md",
+    "docs/data_inventory.md",
+    "docs/ground_truth_plan.md"
+  ]
+}

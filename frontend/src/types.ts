@@ -1,0 +1,73 @@
+export type Decimal = string;
+export type NodeKind = "lot" | "title" | "subtitle";
+export type ItemType = "normal" | "contingency" | "alternative";
+export type Severity = "high" | "medium" | "low";
+
+export interface BoQNode {
+  id: string;
+  parent_id: string | null;
+  kind: NodeKind;
+  name: string;
+  preliminary_remarks: string[];
+  total_price: Decimal | null;
+  source_line: number | null;
+}
+
+export interface Item {
+  id: string;
+  node_id: string | null;
+  oz: string;
+  short_text: string;
+  long_text: string;
+  quantity: Decimal | null;
+  unit: string | null;
+  unit_price: Decimal | null;
+  total_price: Decimal | null;
+  item_type: ItemType;
+  source_line: number | null;
+}
+
+export interface Finding {
+  id: string;
+  check_id: string;
+  source: "rule" | "model";
+  category: "error" | "risk" | "change_order";
+  severity: Severity;
+  item_numbers: string[];
+  item_ids: string[];
+  quote: string;
+  reasoning: string;
+  value_share: Decimal | null;
+  action: "bidder_question" | "notice_of_concern" | "risk_markup" | "change_order_note" | "none";
+  confidence: Decimal | null;
+}
+
+export interface ImportIssue {
+  line: number | null;
+  item_number: string | null;
+  message: string;
+}
+
+export interface ImportLog {
+  title_count: number;
+  item_count: number;
+  total_amount: Decimal | null;
+  total_status: "priced" | "unpriced" | "partial";
+  unreadable: ImportIssue[];
+}
+
+export interface Project {
+  id: string;
+  filename: string;
+  exchange_phase: string | null;
+  source_sha256: string;
+  created_at: string;
+  import_log: ImportLog;
+}
+
+export interface AnalysisResult {
+  project: Project;
+  nodes: BoQNode[];
+  items: Item[];
+  findings: Finding[];
+}

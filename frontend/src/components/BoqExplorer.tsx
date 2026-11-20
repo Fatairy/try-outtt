@@ -1,0 +1,198 @@
+import { useEffect, useMemo, useState } from "react";
+import { formatCurrency, formatDecimal, itemTypeLabels } from "../format";
+import type { BoQNode, Item } from "../types";
+import { HighlightedText } from "./HighlightedText";
+
+interface Props {
+  nodes: BoQNode[];
+  items: Item[];
+  focusItemId: string | null;
+  focusQuote: string;
+}
+
+interface TreeEntry {
+  node: BoQNode;
+  children: TreeEntry[];
+}
+
+function buildTree(nodes: BoQNode[]): TreeEntry[] {
+  const entries = new Map(nodes.map((node) => [node.id, { node, children: [] as TreeEntry[] }]));
+  const roots: TreeEntry[] = [];
+  for (const entry of entries.values()) {
+    const parent = entry.node.parent_id ? entries.get(entry.node.parent_id) : undefined;
+    if (parent) parent.children.push(entry);
+    else roots.push(entry);
+  }
+  return roots;
+}
+
+const kindLabels = { lot: "Los", title: "Titel", subtitle: "Untertitel" } as const;
+
+function TreeNodes({
+  entries,
+  selected,
+  onSelect,
+}: {
+  entries: TreeEntry[];
+  selected: string | null;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <ul className="tree-list">
+      {entries.map(({ node, children }) => (
+        <li key={node.id}>
+          <details open>
+            <summary>
+              <button
+                type="button"
+                className={selected === node.id ? "tree-button selected" : "tree-button"}
+                onClick={() => onSelect(node.id)}
+              >
+                <span className="tree-kind">{kindLabels[node.kind]}</span>
+                <span>{node.name || "Ohne Bezeichnung"}</span>
+              </button>
+            </summary>
+            {children.length > 0 && (
+              <TreeNodes entries={children} selected={selected} onSelect={onSelect} />
+            )}
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function BoqExplorer({ nodes, items, focusItemId, focusQuote }: Props) {
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const tree = useMemo(() => buildTree(nodes), [nodes]);
+  const selectedNode = nodes.find((node) => node.id === selectedNodeId);
+
+  const includedNodes = useMemo(() => {
+    if (!selectedNodeId) return null;
+    const included = new Set<string>([selectedNodeId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const node of nodes) {
+        if (node.parent_id && included.has(node.parent_id) && !included.has(node.id)) {
+          included.add(node.id);
+          changed = true;
+        }
+      }
+    }
+    return included;
+  }, [nodes, selectedNodeId]);
+
+  const filteredItems = useMemo(() => {
+    const needle = search.trim().toLocaleLowerCase("de-DE");
+    return items.filter((item) => {
+      if (includedNodes && (!item.node_id || !includedNodes.has(item.node_id))) return false;
+      if (!needle) return true;
+      return [item.oz, item.short_text, item.long_text, item.unit ?? ""]
+        .join(" ")
+        .toLocaleLowerCase("de-DE")
+        .includes(needle);
+    });
+  }, [includedNodes, items, search]);
+
+  useEffect(() => {
+    if (!focusItemId) return;
+    document.getElementById(`position-${focusItemId}`)?.scrollIntoView({ block: "center" });
+  }, [focusItemId]);
+
+  return (
+    <section className="boq-explorer" aria-label="Leistungsverzeichnis">
+      <aside className="boq-tree">
+        <div className="panel-header">
+          <h3>Struktur</h3>
+          <button type="button" className="text-button" onClick={() => setSelectedNodeId(null)}>
+            Alle Titel
+          </button>
+        </div>
+        {tree.length > 0 ? (
+          <TreeNodes entries={tree} selected={selectedNodeId} onSelect={setSelectedNodeId} />
+        ) : (
+          <p className="muted">Keine Titelstruktur im LV erkannt.</p>
+        )}
+      </aside>
+      <div className="boq-table-panel">
+        <div className="table-tools">
+          <label>
+            <span className="visually-hidden">Positionen durchsuchen</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="OZ, Kurztext oder Langtext suchen …"
+            />
+          </label>
+          <span>
+            {formatDecimal(filteredItems.length.toString(), 0)} von{" "}
+            {formatDecimal(items.length.toString(), 0)} Positionen
+          </span>
+        </div>
+        {selectedNode?.preliminary_remarks.length ? (
+          <div className="remarks">
+            <strong>Vorbemerkungen zu {selectedNode.name || "dem Titel"}</strong>
+            {selectedNode.preliminary_remarks.map((remark, index) => (
+              <p key={index}>{remark}</p>
+            ))}
+          </div>
+        ) : null}
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>OZ</th>
+                <th>Leistungsbeschreibung</th>
+                <th>Menge</th>
+                <th>Einheit</th>
+                <th>EP</th>
+                <th>GP</th>
+                <th>Typ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredItems.map((item) => (
+                <tr
+                  id={`position-${item.id}`}
+                  key={item.id}
+                  className={focusItemId === item.id ? "focused-row" : undefined}
+                  tabIndex={focusItemId === item.id ? 0 : undefined}
+                >
+                  <td className="oz-cell">{item.oz}</td>
+                  <td className="description-cell">
+                    <strong>
+                      <HighlightedText text={item.short_text || "—"} quote={focusQuote} />
+                    </strong>
+                    {item.long_text && (
+                      <details>
+                        <summary>Langtext</summary>
+                        <p>
+                          <HighlightedText text={item.long_text} quote={focusQuote} />
+                        </p>
+                      </details>
+                    )}
+                  </td>
+                  <td className="number-cell">{formatDecimal(item.quantity)}</td>
+                  <td>{item.unit || "—"}</td>
+                  <td className="number-cell">{formatCurrency(item.unit_price)}</td>
+                  <td className="number-cell">{formatCurrency(item.total_price)}</td>
+                  <td>
+                    <span className={`type-badge ${item.item_type}`}>
+                      {itemTypeLabels[item.item_type]}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {filteredItems.length === 0 && (
+            <p className="empty-state">Keine Positionen passen zu Suche und Titelfilter.</p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
