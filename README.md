@@ -158,6 +158,6 @@ Paste this first message into Kimi:
 
 ## Upload-test data and external benchmark research
 
-`data/upload_tests/` now contains15 XML files and5 XLSX workbooks: unchanged real aliases, official GAEB examples, clean/priced/error fixtures and a2,000-item load case. Start with [the upload-test guide](docs/upload_test_data.md). The manual-mapping workbook needs LV/header3/A–H mapping.
+`data/upload_tests/` now contains 15 XML files and 5 XLSX workbooks: unchanged real aliases, official GAEB examples, clean/priced/error fixtures and a 2,000-item load case. Start with [the upload-test guide](docs/upload_test_data.md). The manual-mapping workbook needs LV/header3/A–H mapping.
 
-[Risk-benchmark research](docs/risk_benchmarks.md) describes the adjacent CUAD/ContractNLI labelled samples under `data/external/risk_benchmarks/`. No exact open German BoQ risk-severity benchmark was verified. Original data and the91-item ground-truth selection are unchanged.
+[Risk-benchmark research](docs/risk_benchmarks.md) describes the adjacent CUAD/ContractNLI labelled samples under `data/external/risk_benchmarks/`. No exact open German BoQ risk-severity benchmark was verified. Original data and the 91-item ground-truth selection are unchanged.

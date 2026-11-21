@@ -317,7 +317,7 @@ ${TITLE}
 ${plan.summary}
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-4. \`git push -u origin ${BRANCH}\`. Report the short sha. Do not force-push.`,
+4. MANDATORY: \`git push -u origin ${BRANCH}\`. The user explicitly requested a push after every successful milestone; do not skip it or ask. Report the short sha. Do not force-push.`,
   { label: 'release', phase: 'Release', schema: RELEASE, ...M.release },
 ))
 

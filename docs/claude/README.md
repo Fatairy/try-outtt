@@ -36,7 +36,7 @@ Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requ
 | Frontend | `frontend/src/` (`components/FindingsPanel.tsx`, `BoqExplorer.tsx`, `ImportLogPanel.tsx`, `ExcelMappingPanel.tsx`) |
 | Build workflow (planner, developer, tester, reviewer, release) | [WORKFLOW.md](WORKFLOW.md), `.claude/workflows/milestone.js` |
 
-Upload-test addition (21 November2026): [XML/Excel test guide](../upload_test_data.md), `data/upload_tests/` (15XML+5XLSX), and [external benchmark research](../risk_benchmarks.md). Fixtures were exercised against the current local API in isolated caches. Source/ground-truth files and milestone completion state are unchanged; official indexed/X84 compatibility cases are documented, not fixed by this addition.
+Upload-test addition (21 November 2026): [XML/Excel test guide](../upload_test_data.md), `data/upload_tests/` (15 XML + 5 XLSX), and [external benchmark research](../risk_benchmarks.md). Fixtures were exercised against the current local API in isolated caches. Source/ground-truth files and milestone completion state are unchanged; official indexed/X84 compatibility cases are documented, not fixed by this addition.
 
 ## Decisions (ADRs)
 

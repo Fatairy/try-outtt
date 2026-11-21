@@ -14,6 +14,8 @@ The milestone workflow prepends one entry per milestone. Manual edits get a shor
 - Evaluation: 91 selected items, 0 approved labels, `evaluation_ready=false`; accuracy not measured ("Genauigkeit nicht gemessen"). 41 D86 items are outside measurable coverage.
 - Fix rounds: 0. Tokens before release: output tokens plan 34698, build 125621, verify 12572, release 0, total 172891 (the full total is added by the main session after the run).
 
+- Commit `72136d5`. Tokens: total 567,657 (input + output, 5 agents, about 39 min); output tokens: plan 34,698, build 125,621, verify 12,572, release 7,177, total 180,068.
+
 ## Milestone 3: Excel import with automatic column detection and manual mapping (`560910a`)
 - Excel upload (`.xlsx`, `.xlsm`) into the common data model (F1.2, F1.5-F1.7); `.xls` and CSV give a German message. Decisions and the eight accepted defaults: [ADR 0008](adr/0008-excel-import-mapping.md).
 - Backend: `backend/app/importers/excel.py` (`preview_excel`, `parse_excel`, `detect_mapping`, `cell_decimal`, `HEADER_SYNONYMS`), shared helpers moved to `importers/common.py` and `importers/numbers.py` (XML behaviour unchanged), schemas `ExcelMapping`/`ExcelPreview`, `Project.source_format` and `Project.excel_mapping`, `POST /api/excel/preview`, form field `mapping` on `POST /api/projects`. New dependencies: `openpyxl`, `defusedxml`.

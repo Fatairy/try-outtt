@@ -54,7 +54,7 @@ All five workbooks use modern **`.xlsx`**, one LV sheet and header row3. Numbers
 
 For the manual case, map A→OZ, B→Kurztext, C→Langtext, D→Menge, E→Einheit, F→EP, G→GP, H→Positionsart. Select LV/header3 first. `excel/manual_mapping.json` contains the equivalent API mapping.
 
-The clean and priced Excel samples are separate invented cases from the12-item synthetic XML examples; do not assert cross-format equality between them. The real50-item workbook and its real XML alias do support checked item-field comparisons.
+The clean and priced Excel samples are separate invented cases from the12-item synthetic XML examples; do not assert cross-format equality between them. The real 50-item workbook and its real XML alias do support checked item-field comparisons.
 
 ## Use in the app or terminal
 
