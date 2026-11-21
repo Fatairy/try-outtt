@@ -1,4 +1,4 @@
-import type { Estimate, EstimateRequest, ProjectDetails, ProjectDetailsUpdate } from "./contracts";
+import type { CostRecipe, Estimate, EstimateRequest, MaterialOption, ProjectDetails, ProjectDetailsUpdate } from "./contracts";
 
 /** The endpoint exists but returned an error, or the service is not mounted yet. */
 export class PricingApiError extends Error {
@@ -92,4 +92,25 @@ export function forgetEstimate(projectId: string): void {
   } catch {
     // ignore
   }
+}
+
+export async function listMaterials(): Promise<MaterialOption[]> {
+  return parse(await fetch("/api/pricing/materials"), pricingUnavailable);
+}
+
+export async function getRecipes(projectId: string): Promise<CostRecipe[]> {
+  const body = await parse<{ recipes: CostRecipe[] }>(
+    await fetch(`${projectPath(projectId)}/cost-recipes`),
+    pricingUnavailable,
+  );
+  return body.recipes;
+}
+
+export async function saveRecipes(projectId: string, recipes: CostRecipe[]): Promise<CostRecipe[]> {
+  const response = await fetch(`${projectPath(projectId)}/cost-recipes`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recipes }),
+  });
+  return (await parse<{ recipes: CostRecipe[] }>(response, pricingUnavailable)).recipes;
 }

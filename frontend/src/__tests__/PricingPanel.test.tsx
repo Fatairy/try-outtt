@@ -179,3 +179,61 @@ describe("PricingPanel aggregates", () => {
     expect(screen.getByText("unbekannt")).toBeInTheDocument();
   });
 });
+
+describe("PricingPanel cost recipes", () => {
+  it("saves a recipe with a confirmed single value and asks to recalculate", async () => {
+    const materials = [
+      {
+        material_key: "syn|beton", label: "Synthetischer Beton", unit: "m3", price: "194.00",
+        supplier: "Synthetischer Lieferant", effective_date: "2026-04-01", source_url: null, locator: null,
+      },
+    ];
+    const storeRecipes = vi.fn(async (_projectId: string, recipes: unknown[]) => recipes as never);
+    render(
+      <PricingPanel
+        projectId="synthetic-project"
+        create={vi.fn().mockResolvedValue(syntheticEstimate())}
+        load={vi.fn()}
+        loadRecipes={vi.fn().mockResolvedValue([])}
+        loadMaterials={vi.fn().mockResolvedValue(materials)}
+        storeRecipes={storeRecipes}
+      />,
+    );
+    const user = await fillAndCalculate({ risk: "5", margin: "10" });
+    await screen.findByText("Teilsumme");
+    await user.click(screen.getAllByRole("button", { name: "Details" })[2]);
+    await user.selectOptions(screen.getByLabelText("Material aus geprüften Quellen"), "syn|beton");
+    await user.click(screen.getByLabelText(/Einzelwert als Festwert bestätigen/));
+    await user.type(screen.getByLabelText(/^Lohn/), "20,50");
+    await user.click(screen.getByRole("button", { name: "Kostenansatz speichern" }));
+
+    expect(storeRecipes).toHaveBeenCalledWith("synthetic-project", [
+      expect.objectContaining({
+        item_id: "i3",
+        materials: [{ material_key: "syn|beton", unit: "m3", consumption: "1", waste: "0", confirm_point_price: true }],
+        labour: "20.50",
+        equipment: null,
+      }),
+    ]);
+    expect(await screen.findByText(/Kostenansatz gespeichert/)).toBeInTheDocument();
+  });
+
+  it("rejects a malformed amount with a German message", async () => {
+    render(
+      <PricingPanel
+        projectId="synthetic-project"
+        create={vi.fn().mockResolvedValue(syntheticEstimate())}
+        load={vi.fn()}
+        loadRecipes={vi.fn().mockResolvedValue([])}
+        loadMaterials={vi.fn().mockResolvedValue([])}
+        storeRecipes={vi.fn()}
+      />,
+    );
+    const user = await fillAndCalculate({ risk: "5", margin: "10" });
+    await screen.findByText("Teilsumme");
+    await user.click(screen.getAllByRole("button", { name: "Details" })[2]);
+    await user.type(screen.getByLabelText(/^Lohn/), "abc");
+    await user.click(screen.getByRole("button", { name: "Kostenansatz speichern" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Eurobetrag");
+  });
+});

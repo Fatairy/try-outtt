@@ -389,3 +389,14 @@ footer { display: flex; justify-content: space-between; gap: 20px; width: min(13
   .table-tools label { width: 100%; }
   footer { flex-direction: column; }
 }
+
+/* ---------- Cost recipe editor ---------- */
+.recipe-editor { padding: 16px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.recipe-editor h4 { margin: 0 0 12px; font-size: 16px; }
+.recipe-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; margin-bottom: 10px; }
+.recipe-grid .wide { grid-column: 1 / -1; }
+.recipe-grid .form-field span { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.recipe-grid input, .recipe-grid select { width: 100%; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); font-size: 15px; }
+.checkbox-field { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.checkbox-field input { width: 18px; height: 18px; }
+@media (max-width: 900px) { .recipe-grid { grid-template-columns: 1fr 1fr; } }

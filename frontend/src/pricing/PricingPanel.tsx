@@ -4,11 +4,15 @@ import {
   createEstimate,
   forgetEstimate,
   getEstimate,
+  getRecipes,
+  listMaterials,
   PricingApiError,
   recalledEstimate,
   rememberEstimate,
+  saveRecipes,
 } from "./api";
-import type { CostBasis, Estimate, EstimateItem, EstimateRequest, ItemStatus, MaterialGroup, Scenario, TitleTotal } from "./contracts";
+import { RecipeEditor } from "./RecipeEditor";
+import type { CostBasis, CostRecipe, Estimate, EstimateItem, EstimateRequest, ItemStatus, MaterialGroup, MaterialOption, Scenario, TitleTotal } from "./contracts";
 
 /* ---------- Labels ---------- */
 export const statusLabels: Record<ItemStatus, string> = {
@@ -230,9 +234,26 @@ function Triplet({ value, label }: { value: Scenario | null; label: string }) {
   );
 }
 
-function ItemDetails({ item }: { item: EstimateItem }) {
+interface EditorProps {
+  recipe: CostRecipe | null;
+  materials: MaterialOption[];
+  onSaveRecipe: (recipe: CostRecipe | null) => Promise<void>;
+  editorAvailable: boolean;
+}
+
+function ItemDetails({ item, recipe, materials, onSaveRecipe, editorAvailable }: { item: EstimateItem } & EditorProps) {
   return (
     <div className="item-details">
+      {editorAvailable && item.status !== "excluded" && (
+        <RecipeEditor
+          key={`${item.item_id}-${recipe ? "r" : "n"}`}
+          itemId={item.item_id}
+          itemUnit={item.unit}
+          recipe={recipe}
+          materials={materials}
+          onSave={onSaveRecipe}
+        />
+      )}
       {item.point_only && (
         <p className="field-hint">
           <strong>Einzelwert:</strong> nur ein bestätigter Wert – keine beobachtete Marktspanne.
@@ -360,9 +381,19 @@ interface Props {
   projectId: string;
   create?: typeof createEstimate;
   load?: typeof getEstimate;
+  loadRecipes?: typeof getRecipes;
+  loadMaterials?: typeof listMaterials;
+  storeRecipes?: typeof saveRecipes;
 }
 
-export function PricingPanel({ projectId, create = createEstimate, load = getEstimate }: Props) {
+export function PricingPanel({
+  projectId,
+  create = createEstimate,
+  load = getEstimate,
+  loadRecipes = getRecipes,
+  loadMaterials = listMaterials,
+  storeRecipes = saveRecipes,
+}: Props) {
   const [input, setInput] = useState<AssumptionInput>(defaultAssumptions);
   const [errors, setErrors] = useState<Errors>({});
   const [estimate, setEstimate] = useState<Estimate | null>(null);
@@ -371,6 +402,33 @@ export function PricingPanel({ projectId, create = createEstimate, load = getEst
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [openItem, setOpenItem] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "priced" | "unresolved">("all");
+  const [recipes, setRecipes] = useState<CostRecipe[]>([]);
+  const [materials, setMaterials] = useState<MaterialOption[]>([]);
+  const [editorAvailable, setEditorAvailable] = useState(false);
+  const [recipesChanged, setRecipesChanged] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setRecipes([]);
+    setEditorAvailable(false);
+    Promise.all([loadRecipes(projectId), loadMaterials()])
+      .then(([loadedRecipes, loadedMaterials]) => {
+        if (!active) return;
+        setRecipes(loadedRecipes);
+        setMaterials(loadedMaterials);
+        setEditorAvailable(true);
+      })
+      .catch(() => active && setEditorAvailable(false));
+    return () => {
+      active = false;
+    };
+  }, [projectId, loadRecipes, loadMaterials]);
+
+  async function handleSaveRecipe(itemId: string, recipe: CostRecipe | null) {
+    const next = [...recipes.filter((existing) => existing.item_id !== itemId), ...(recipe ? [recipe] : [])];
+    setRecipes(await storeRecipes(projectId, next));
+    setRecipesChanged(true);
+  }
 
   // Reload the last saved estimate of this project unchanged.
   useEffect(() => {
@@ -413,6 +471,7 @@ export function PricingPanel({ projectId, create = createEstimate, load = getEst
       const result = await create(projectId, request);
       setEstimate(result);
       setUnavailable(null);
+      setRecipesChanged(false);
       rememberEstimate(projectId, result.estimate_id);
     } catch (cause) {
       if (cause instanceof PricingApiError && cause.unavailable) setUnavailable(cause.message);
@@ -512,6 +571,11 @@ export function PricingPanel({ projectId, create = createEstimate, load = getEst
         </div>
 
         {unavailable && <p className="info-banner">{unavailable}</p>}
+        {recipesChanged && (
+          <p className="info-banner" role="status">
+            Kostenansatz gespeichert. Bitte <strong>Neu berechnen</strong>, um ihn in die Kalkulation zu übernehmen.
+          </p>
+        )}
         {error && (
           <div className="error-banner" role="alert">
             <strong>Berechnung nicht möglich</strong>
@@ -655,7 +719,13 @@ export function PricingPanel({ projectId, create = createEstimate, load = getEst
                       {openItem === item.item_id && (
                         <tr>
                           <td colSpan={7}>
-                            <ItemDetails item={item} />
+                            <ItemDetails
+                              item={item}
+                              recipe={recipes.find((recipe) => recipe.item_id === item.item_id) ?? null}
+                              materials={materials}
+                              editorAvailable={editorAvailable}
+                              onSaveRecipe={(recipe) => handleSaveRecipe(item.item_id, recipe)}
+                            />
                           </td>
                         </tr>
                       )}

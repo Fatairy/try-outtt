@@ -146,3 +146,34 @@ export interface Estimate {
   titles?: TitleTotal[];
   material_groups?: MaterialGroup[];
 }
+
+/* ---------- Cost recipes (Person B endpoints) ---------- */
+export interface RecipeMaterial {
+  material_key: string;
+  unit: string;
+  consumption: Decimal;
+  waste: Decimal;
+  confirm_point_price: boolean;
+}
+
+export interface CostRecipe {
+  item_id: string;
+  materials: RecipeMaterial[];
+  labour: Decimal | null;
+  equipment: Decimal | null;
+  transport: Decimal | null;
+  other_direct_cost: Decimal | null;
+  author: string | null;
+  note: string | null;
+}
+
+export interface MaterialOption {
+  material_key: string;
+  label: string;
+  unit: string;
+  price: Decimal;
+  supplier: string;
+  effective_date: string | null;
+  source_url: string | null;
+  locator: string | null;
+}
