@@ -5,7 +5,9 @@ from decimal import Decimal
 from builders import make_item
 from pricing_fixtures import SYNTHETIC_REQUEST, SyntheticCatalogue
 
-from app.pricing.benchmark import BenchmarkRow, match_items
+import pytest
+
+from app.pricing.benchmark import MIN_SIMILARITY, BenchmarkRow, match_items, profile, similarity
 from app.pricing.contracts import ItemStatus
 from app.pricing.engine import calculate_estimate
 
@@ -72,3 +74,40 @@ def test_unmatched_items_say_so_and_coverage_is_partial():
     other = next(i for i in result.items if i.item_id == "b")
     assert other.status is ItemStatus.NOT_PRICED
     assert "kein vergleichbarer Preis" in other.missing[0]
+
+
+SAME_ITEM = [
+    ("Asphalt schneiden, bis 15 cm", "Asphaltbelag schneiden bis 15 cm"),
+    ("Anschlussltg Entwässerung DN100 verlegen räumen", "Anschlussleitung Entwässerung DN 100 verlegen und räumen"),
+    ("Baustelleneinrichtung und -räumung", "Baustelle einrichten und räumen"),
+    ("Rohrgrabenaushub, bis 2m, seitlich lagern", "Aushub Rohrgraben bis 2 m seitlich lagern"),
+    ("Druckrohr PE100 TW DN/OD63 SDR11", "Trinkwasserrohr PE 100 DN/OD 63 SDR 11 verlegen"),
+    ("Oberbodenabtrag und -auftrag", "Oberboden abtragen und auftragen"),
+    ("Verkehrssicherung", "Verkehrsregelung und -sicherung"),
+]
+DIFFERENT_ITEM = [
+    ("Sanitärcontainer aufstellen räumen doppelwandig", "Bürocontainer aufstellen räumen"),
+    ("Bauwasseranschluss einrichten räumen", "Bauwasseranschluss vorhalten"),
+    ("Asphalt schneiden, bis 15 cm", "Beton schneiden bis 15 cm"),
+    ("Rohrgrabenaushub, bis 2m", "Baugrubenaushub bis 2 m"),
+    ("Kabelschutzrohr verlegen", "Kanalrohr verlegen"),
+]
+
+
+@pytest.mark.parametrize("first, second", SAME_ITEM)
+def test_different_namings_of_the_same_item_match(first, second):
+    assert similarity(profile(first), profile(second)) >= MIN_SIMILARITY
+
+
+@pytest.mark.parametrize("first, second", DIFFERENT_ITEM)
+def test_look_alike_but_different_items_do_not_match(first, second):
+    assert similarity(profile(first), profile(second)) < MIN_SIMILARITY
+
+
+def test_fuzzy_match_still_requires_same_numbers_and_unit():
+    pool = [row(1, "Asphaltbelag schneiden bis 15 cm", unit="m", price="17.90"), row(2, "Asphaltbelag schneiden bis 20 cm", unit="m")]
+    items = [make_item("1", item_id="a", unit="m", short_text="Asphalt schneiden, bis 15 cm"),
+             make_item("2", item_id="b", unit="m2", short_text="Asphalt schneiden, bis 15 cm")]
+    result = match_items(items, pool, {})
+    assert [r.observation_id for r in result.matches["a"].rows] == ["syn-1"]
+    assert "b" not in result.matches

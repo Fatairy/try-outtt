@@ -7,7 +7,12 @@ Matching gates for one BoQ item against the catalogue's installed_selling_rate r
   - row has a text, a price and a unit, and passed extraction checks (source status "ready");
   - same canonical unit (R02 aliases);
   - same set of numbers in the text (DN 63 never matches DN 110, as in R07);
-  - token Jaccard similarity >= MIN_SIMILARITY with at least MIN_SHARED tokens in common.
+  - text similarity >= MIN_SIMILARITY, tolerant of different namings for the same item:
+    umlauts folded, filler words dropped, common abbreviations expanded (Ltg -> leitung),
+    light stemming, compound-aware word matching (Asphalt ~ Asphaltbelag,
+    Baustelleneinrichtung ~ Baustelle einrichten) blended with letter-trigram overlap.
+    Calibrated so that different head nouns stay apart (Sanitaercontainer != Buerocontainer,
+    Kabelschutzrohr != Kanalrohr, Asphalt schneiden != Beton schneiden).
 Same-project protection: a source project whose texts reappear verbatim in a large share of the
 uploaded BoQ is treated as the same project and excluded (no copying its own bid back in).
 Price dates of these rows are unknown, so nothing is escalated.
@@ -26,11 +31,23 @@ from ..rules.similarity import normalize_text, number_signature
 from ..schemas import Item
 from . import catalogue
 
-MIN_SIMILARITY = 0.6
-MIN_SHARED = 2
+MIN_SIMILARITY = 0.65
 SAME_PROJECT_SHARE = 0.2
 MAX_EVIDENCE = 5
-_TOKEN = re.compile(r"[a-zäöüß]{3,}")
+_WORD = re.compile(r"[a-z]+")
+_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+ABBREVIATIONS = {
+    "ltg": "leitung", "ltgn": "leitungen", "anschl": "anschluss", "einr": "einrichtung",
+    "entsorgungseinr": "entsorgungseinrichtung", "vorh": "vorhanden", "verl": "verlegen",
+    "herst": "herstellen", "abbr": "abbrechen", "stk": "stueck", "bauw": "bauwasser", "bet": "beton",
+    "kanalr": "kanalrohr", "sw": "schmutzwasser", "rw": "regenwasser", "mw": "mischwasser", "tw": "trinkwasser",
+}
+STOPWORDS = {
+    "und", "oder", "inkl", "inklusive", "einschl", "einschliesslich", "mit", "ohne", "fuer", "von", "bis",
+    "der", "die", "das", "des", "dem", "den", "ein", "eine", "einer", "gem", "gemaess", "nach", "als", "auf",
+    "aus", "zum", "zur", "im", "in", "an", "am", "ca", "sowie", "je", "pro", "alle", "aller", "liefern", "lieferung",
+}
+_SUFFIXES = ("ungen", "ung", "en", "er", "es", "e", "n", "s")
 
 
 def _unit(raw: str | None) -> str | None:
@@ -38,8 +55,53 @@ def _unit(raw: str | None) -> str | None:
     return UNIT_ALIASES.get(value) if value else None
 
 
-def _tokens(text: str) -> frozenset[str]:
-    return frozenset(_TOKEN.findall(normalize_text(text)))
+def _words(text: str) -> list[str]:
+    folded = re.sub(r"[-/]", " ", text.casefold().translate(_UMLAUTS))
+    words = [ABBREVIATIONS.get(word, word) for word in _WORD.findall(folded)]
+    return [word for word in words if word not in STOPWORDS and len(word) >= 3]
+
+
+def _stem(word: str) -> str:
+    for suffix in _SUFFIXES:
+        if len(word) > 5 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
+
+
+@dataclass(frozen=True)
+class TextProfile:
+    stems: frozenset[str]
+    trigrams: frozenset[str]
+
+
+def profile(text: str) -> TextProfile:
+    words = _words(text)
+    joined = " " + " ".join(words) + " "
+    return TextProfile(
+        stems=frozenset(_stem(word) for word in words),
+        trigrams=frozenset(joined[i : i + 3] for i in range(len(joined) - 2)),
+    )
+
+
+def _word_matches(word: str, others: frozenset[str]) -> bool:
+    for other in others:
+        if word == other:
+            return True
+        if len(word) >= 5 and len(other) >= 5 and (word in other or other in word):
+            return True
+    return False
+
+
+def similarity(first: TextProfile, second: TextProfile) -> float:
+    """0..1: 0.6 x compound-aware word overlap + 0.4 x letter-trigram Dice."""
+    if not first.stems or not second.stems:
+        return 0.0
+    soft = (
+        sum(_word_matches(word, second.stems) for word in first.stems)
+        + sum(_word_matches(word, first.stems) for word in second.stems)
+    ) / (len(first.stems) + len(second.stems))
+    dice = 2 * len(first.trigrams & second.trigrams) / max(1, len(first.trigrams) + len(second.trigrams))
+    return 0.6 * soft + 0.4 * dice
 
 
 @dataclass(frozen=True)
@@ -128,10 +190,10 @@ def match_items(items: list[Item], pool: list[BenchmarkRow], texts: dict[str, se
                     (source_id, "Gleiches Projekt (Texte stimmen überwiegend wörtlich überein)", round(share, 3))
                 )
 
-    buckets: dict[tuple[str, tuple[str, ...]], list[tuple[BenchmarkRow, frozenset[str]]]] = defaultdict(list)
+    buckets: dict[tuple[str, tuple[str, ...]], list[tuple[BenchmarkRow, TextProfile]]] = defaultdict(list)
     for row in pool:
         if row.source_id not in excluded:
-            buckets[(row.unit, number_signature(row.text))].append((row, _tokens(row.text)))
+            buckets[(row.unit, number_signature(row.text))].append((row, profile(row.text)))
 
     for item in items:
         if not item.in_total or not item.short_text.strip():
@@ -142,15 +204,12 @@ def match_items(items: list[Item], pool: list[BenchmarkRow], texts: dict[str, se
         candidates = buckets.get((unit, number_signature(item.short_text)))
         if not candidates:
             continue
-        mine = _tokens(item.short_text)
+        mine = profile(item.short_text)
         scored = []
-        for row, tokens in candidates:
-            shared = len(mine & tokens)
-            if shared < MIN_SHARED:
-                continue
-            similarity = shared / len(mine | tokens)
-            if similarity >= MIN_SIMILARITY:
-                scored.append((similarity, row))
+        for row, theirs in candidates:
+            score = similarity(mine, theirs)
+            if score >= MIN_SIMILARITY:
+                scored.append((score, row))
         if scored:
             scored.sort(key=lambda pair: (-pair[0], pair[1].observation_id))
             result.matches[item.id] = BenchmarkMatch(
