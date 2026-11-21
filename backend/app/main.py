@@ -1,14 +1,15 @@
 import logging
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from pydantic import ValidationError
 
 from . import service
 from .config import get_settings
 from .importers import ImportError_
-from .schemas import AnalysisResult
+from .schemas import AnalysisResult, ExcelMapping, ExcelPreview
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("boq.api")
@@ -33,7 +34,9 @@ async def too_large_handler(_: Request, error: service.UploadTooLargeError) -> J
 
 @app.exception_handler(RequestValidationError)
 async def validation_handler(_: Request, __: RequestValidationError) -> JSONResponse:
-    return _german(422, "Es wurde keine Datei übermittelt. Bitte eine GAEB-XML-Datei auswählen.")
+    return _german(
+        422, "Es wurde keine Datei übermittelt. Bitte eine GAEB-XML- oder Excel-Datei auswählen."
+    )
 
 
 @app.exception_handler(Exception)
@@ -50,12 +53,38 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/api/projects", response_model=AnalysisResult)
-async def create_project(file: UploadFile) -> AnalysisResult:
+def _parse_mapping(raw: str | None) -> ExcelMapping | None:
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return ExcelMapping.model_validate_json(raw)
+    except ValidationError as error:
+        raise ImportError_(service.INVALID_MAPPING_MESSAGE) from error
+
+
+async def _read_upload(file: UploadFile) -> bytes:
     limit = get_settings().max_upload_bytes
     # Read one byte more than allowed so an oversized upload is detected without buffering it all.
-    data = await file.read(limit + 1)
-    return await run_in_threadpool(service.analyse_upload, file.filename, data)
+    return await file.read(limit + 1)
+
+
+@app.post("/api/projects", response_model=AnalysisResult)
+async def create_project(file: UploadFile, mapping: str | None = Form(None)) -> AnalysisResult:
+    column_mapping = _parse_mapping(mapping)
+    data = await _read_upload(file)
+    return await run_in_threadpool(service.analyse_upload, file.filename, data, column_mapping)
+
+
+@app.post("/api/excel/preview", response_model=ExcelPreview)
+async def preview_excel_upload(
+    file: UploadFile,
+    sheet: str | None = Form(None),
+    header_row: int | None = Form(None),
+) -> ExcelPreview:
+    data = await _read_upload(file)
+    return await run_in_threadpool(
+        service.preview_upload, file.filename, data, sheet or None, header_row
+    )
 
 
 @app.get("/api/projects/{project_id}", response_model=AnalysisResult)

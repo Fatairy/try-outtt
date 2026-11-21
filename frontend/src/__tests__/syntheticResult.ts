@@ -1,5 +1,5 @@
 // SYNTHETIC TEST DATA - not real BoQ data. Used only by the tests in this directory.
-import type { AnalysisResult, Finding, Item } from "../types";
+import type { AnalysisResult, ExcelPreview, Finding, Item } from "../types";
 
 function item(partial: Partial<Item> & Pick<Item, "id" | "oz" | "node_id" | "short_text">): Item {
   return {
@@ -179,3 +179,36 @@ export const syntheticLumpSumFinding: Finding = finding({
   category: "risk",
   value_share: "53.05",
 });
+
+// Synthetic Excel preview: a cover sheet and an LV sheet whose header is in row 3.
+export const syntheticExcelPreview: ExcelPreview = {
+  filename: "synthetisch.xlsx",
+  sheets: ["Deckblatt", "LV"],
+  mapping: {
+    sheet: "LV",
+    header_row: 3,
+    columns: { oz: 0, short_text: 1, long_text: 2, quantity: 3, unit: 4 },
+  },
+  columns: [
+    { index: 0, letter: "A", header: "Pos.-Nr.", samples: ["01", "01.0010", "01.0020"] },
+    { index: 1, letter: "B", header: "Bezeichnung", samples: ["Erdarbeiten", "Aushub Boden"] },
+    { index: 2, letter: "C", header: "Langtext", samples: ["Boden lösen und laden"] },
+    { index: 3, letter: "D", header: "Menge", samples: ["12", "5,5"] },
+    { index: 4, letter: "E", header: "ME", samples: ["m3"] },
+    { index: 5, letter: "F", header: "", samples: ["frei"] },
+  ],
+  missing_required: [],
+  detected: true,
+};
+
+export const syntheticExcelResult: AnalysisResult = {
+  ...syntheticResult,
+  project: {
+    ...syntheticResult.project,
+    id: "synthetic-excel-project",
+    filename: "synthetisch.xlsx",
+    exchange_phase: null,
+    source_format: "excel",
+    excel_mapping: syntheticExcelPreview.mapping,
+  },
+};

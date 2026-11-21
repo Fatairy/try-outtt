@@ -1,4 +1,4 @@
-.PHONY: dev install test evaluate
+.PHONY: dev install test evaluate excel-sample
 
 # One command to start backend (port 8000) and frontend (port 5173).
 dev:
@@ -19,3 +19,9 @@ test:
 # Prints "Genauigkeit nicht gemessen" as long as no approved labels exist.
 evaluate:
 	uv run python scripts/evaluate.py
+
+# Trial-run Excel file derived from the real GAEB-[PROJEKT_004].X83, written to the git-ignored
+# cache/samples/. Contains NDA data: never commit it. Another X83:
+#   uv run python scripts/make_excel_sample.py "Challenge A Dataset/<file>.x83"
+excel-sample:
+	uv run python scripts/make_excel_sample.py

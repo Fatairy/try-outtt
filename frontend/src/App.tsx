@@ -1,14 +1,26 @@
 import { useState } from "react";
-import { deleteProject, uploadBoq } from "./api";
+import { deleteProject, isExcelFile, previewExcel, uploadBoq } from "./api";
 import { BoqExplorer } from "./components/BoqExplorer";
+import { ExcelMappingPanel } from "./components/ExcelMappingPanel";
 import { FindingsPanel } from "./components/FindingsPanel";
 import { ImportLogPanel } from "./components/ImportLogPanel";
 import { UploadPanel } from "./components/UploadPanel";
-import { formatExchangePhase } from "./format";
-import type { AnalysisResult } from "./types";
+import { formatSource } from "./format";
+import type { AnalysisResult, ExcelMapping, ExcelPreview } from "./types";
+
+/** An Excel file whose columns are being mapped (step 1b). The browser keeps the file. */
+interface ExcelSession {
+  file: File;
+  preview: ExcelPreview;
+  /** Mapping of the project that is being corrected; empty for a fresh upload. */
+  initialMapping: ExcelMapping | null;
+}
 
 export default function App() {
   const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [excelSession, setExcelSession] = useState<ExcelSession | null>(null);
+  // The Excel file behind the current result, as long as it is held in the browser.
+  const [heldFile, setHeldFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<"findings" | "boq">("findings");
@@ -17,20 +29,73 @@ export default function App() {
   const [focusRevision, setFocusRevision] = useState(0);
   const [deleting, setDeleting] = useState(false);
 
-  async function handleUpload(file: File) {
+  function showResult(analysis: AnalysisResult, source: File | null) {
+    setResult(analysis);
+    setHeldFile(source);
+    setExcelSession(null);
+    setActiveView("findings");
+    setFocusItemId(null);
+    setFocusQuote("");
+  }
+
+  /** Runs a request while the controls are locked; errors go to the banner. */
+  async function run(action: () => Promise<void>, fallback: string) {
     setBusy(true);
     setError(null);
     try {
-      const analysis = await uploadBoq(file);
-      setResult(analysis);
-      setActiveView("findings");
-      setFocusItemId(null);
-      setFocusQuote("");
+      await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Der Import ist fehlgeschlagen.");
+      setError(cause instanceof Error ? cause.message : fallback);
     } finally {
       setBusy(false);
     }
+  }
+
+  const importFailed = "Der Import ist fehlgeschlagen.";
+
+  function handleUpload(file: File) {
+    return run(async () => {
+      if (isExcelFile(file.name)) {
+        const preview = await previewExcel(file);
+        setExcelSession({ file, preview, initialMapping: null });
+      } else {
+        showResult(await uploadBoq(file), null);
+      }
+    }, importFailed);
+  }
+
+  function handleChangeSheet(sheet: string) {
+    if (!excelSession) return;
+    const { file } = excelSession;
+    return run(async () => {
+      const preview = await previewExcel(file, sheet);
+      setExcelSession({ file, preview, initialMapping: null });
+    }, importFailed);
+  }
+
+  function handleChangeHeaderRow(row: number) {
+    if (!excelSession) return;
+    const { file, preview: current } = excelSession;
+    return run(async () => {
+      const preview = await previewExcel(file, current.mapping.sheet, row);
+      setExcelSession({ file, preview, initialMapping: null });
+    }, importFailed);
+  }
+
+  function handleConfirmMapping(mapping: ExcelMapping) {
+    if (!excelSession) return;
+    const { file } = excelSession;
+    return run(async () => showResult(await uploadBoq(file, mapping), file), importFailed);
+  }
+
+  function handleCorrectMapping() {
+    const mapping = result?.project.excel_mapping;
+    if (!heldFile || !mapping) return;
+    const file = heldFile;
+    return run(async () => {
+      const preview = await previewExcel(file, mapping.sheet, mapping.header_row);
+      setExcelSession({ file, preview, initialMapping: mapping });
+    }, importFailed);
   }
 
   function jumpToItem(itemId: string, quote: string) {
@@ -48,6 +113,7 @@ export default function App() {
     try {
       await deleteProject(result.project.id);
       setResult(null);
+      setHeldFile(null);
       setFocusItemId(null);
       setActiveView("findings");
     } catch (cause) {
@@ -84,7 +150,20 @@ export default function App() {
           </p>
         </section>
 
-        {!result ? (
+        {excelSession ? (
+          <ExcelMappingPanel
+            preview={excelSession.preview}
+            initialMapping={excelSession.initialMapping}
+            busy={busy}
+            onChangeSheet={handleChangeSheet}
+            onChangeHeaderRow={handleChangeHeaderRow}
+            onConfirm={handleConfirmMapping}
+            onCancel={() => {
+              setExcelSession(null);
+              setError(null);
+            }}
+          />
+        ) : !result ? (
           uploadPanel
         ) : (
           <details className="new-upload">
@@ -112,11 +191,28 @@ export default function App() {
               <div>
                 <span className="step-label">Aktuelles LV</span>
                 <strong>{result.project.filename}</strong>
-                <span>{formatExchangePhase(result.project.exchange_phase)}</span>
+                <span>{formatSource(result.project)}</span>
               </div>
-              <button className="danger-button" type="button" disabled={deleting} onClick={handleDelete}>
-                {deleting ? "Wird gelöscht …" : "Projekt und Upload löschen"}
-              </button>
+              <div className="strip-actions">
+                {heldFile && result.project.excel_mapping && (
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    disabled={busy}
+                    onClick={handleCorrectMapping}
+                  >
+                    Spaltenzuordnung korrigieren
+                  </button>
+                )}
+                <button
+                  className="danger-button"
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleDelete}
+                >
+                  {deleting ? "Wird gelöscht …" : "Projekt und Upload löschen"}
+                </button>
+              </div>
             </div>
 
             <ImportLogPanel
@@ -164,7 +260,7 @@ export default function App() {
       </main>
 
       <footer>
-        <span>Milestone 1 · Import und formale Regelprüfung</span>
+        <span>Import GAEB XML und Excel · formale Regelprüfung R01–R10</span>
         <span>Keine Übertragung an ein Sprachmodell in dieser Version.</span>
       </footer>
     </div>

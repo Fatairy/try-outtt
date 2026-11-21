@@ -1,6 +1,6 @@
 # Challenge A: BoQ analysis assistant
 
-Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GAEB DA XML format, checks them with a formal rule set (R01-R10) and lists the findings in the browser. User interface and messages are German. Milestone 1 covers: upload (X81/X83/X84/X86) -> common data model -> rules R01-R04 -> findings list with filters and jump to the quoted text. Milestone 2 completes the rules R05-R10 and adds the evaluation against approved labels.
+Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GAEB DA XML format, checks them with a formal rule set (R01-R10) and lists the findings in the browser. User interface and messages are German. Milestone 1 covers: upload (X81/X83/X84/X86) -> common data model -> rules R01-R04 -> findings list with filters and jump to the quoted text. Milestone 2 completes the rules R05-R10 and adds the evaluation against approved labels. Milestone 3 adds the Excel import (.xlsx/.xlsm) with automatic column detection and manual correction of the mapping.
 
 ## Quick start
 
@@ -11,6 +11,7 @@ make install     # uv sync + npm --prefix frontend install
 make dev         # backend on :8000, UI on http://127.0.0.1:5173 (proxies /api to the backend)
 make test        # backend tests (pytest) and frontend tests (vitest)
 make evaluate    # rule findings against the approved labels of the reviewed subset
+make excel-sample  # trial-run Excel file derived from a real X83 (git-ignored cache/samples/)
 ```
 
 `make` is not installed on every machine (for example on Windows). The same steps without make:
@@ -23,11 +24,12 @@ uv run python -m pytest                 # backend tests
 npm --prefix frontend test              # frontend tests
 npm --prefix frontend run build         # type check and production build
 uv run python scripts/evaluate.py       # evaluation, same as make evaluate
+uv run python scripts/make_excel_sample.py   # same as make excel-sample
 ```
 
 `python -m pytest` and `python -m uvicorn` are used on purpose: some Windows policies block the generated `pytest.exe` and `uvicorn.exe` launchers.
 
-Open http://127.0.0.1:5173, choose a GAEB XML file and press "Importieren und prüfen". A project and its upload can be deleted again in the UI.
+Open http://127.0.0.1:5173, choose a GAEB XML or Excel file and press "Importieren und prüfen" (Excel: check the column mapping first, see "Excel-Import"). A project and its upload can be deleted again in the UI.
 
 ## Data and privacy
 
@@ -40,7 +42,8 @@ Open http://127.0.0.1:5173, choose a GAEB XML file and press "Importieren und pr
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /api/projects` (multipart field `file`) | Import and check a GAEB XML file; returns the analysis result |
+| `POST /api/projects` (multipart field `file`, optional field `mapping` = JSON column mapping, Excel only) | Import and check a GAEB XML or Excel file; returns the analysis result |
+| `POST /api/excel/preview` (multipart field `file`, optional `sheet`, `header_row`) | Sheets, detected header row, columns with samples and proposed mapping of an Excel file; stores nothing |
 | `GET /api/projects/{id}` | Stored analysis result, 404 if unknown |
 | `DELETE /api/projects/{id}` | Delete project, analysis and stored upload |
 | `GET /api/health` | Liveness check |
@@ -67,6 +70,39 @@ R05 bis R10 (Milestone 2), jede Regel eine eigene Funktion in `backend/app/rules
 **R06 ohne Codeänderung erweitern:** Die Datei `backend/app/rules/config/r06_unit_fit.json` ist eine Liste von Einträgen mit `trade`, `keywords`, `exclude_keywords`, `forbidden_units` und `expected` (deutscher Text für die Begründung). Einen Eintrag ergänzen, Backend neu starten, fertig. Eine fehlende oder fehlerhafte Datei lässt nur R06 ausfallen; das LV und die übrigen Ergebnisse bleiben sichtbar, der Import zeigt eine Warnung.
 
 R09 und R10 zeigen auf den mitgelieferten X83-Dateien keine Befunde (unbepreist). Getestet werden sie mit der klar als synthetisch markierten Datei `backend/tests/fixtures/synthetic_r09_r10_x84.xml`.
+
+## Excel-Import
+
+Unterstützt werden `.xlsx` und `.xlsm` (maximal 25 MB). `.xls` und CSV werden mit einer deutschen Meldung abgelehnt (bitte als `.xlsx` speichern). Im Datensatz gibt es **keine Excel-Beispieldatei**; die Spaltenerkennung beruht auf Kopfzeilen-Synonymen aus den X83-Dateien und üblichen LV-Tabellen ([ADR 0008](docs/claude/adr/0008-excel-import-mapping.md)).
+
+**Ablauf.** Excel-Datei wählen und „Importieren und prüfen“ drücken: Der Server liest die Datei nur zur Vorschau (`POST /api/excel/preview`, es wird nichts gespeichert). Die Oberfläche zeigt das Tabellenblatt, die Kopfzeile, je Feld die erkannte Spalte und die Überschriften mit bis zu drei Beispielwerten. Die Zuordnung kann pro Feld geändert werden; Blatt und Kopfzeile lassen sich wechseln (neue Vorschau). Ordnungszahl (OZ) und Kurztext sind Pflicht; eine Spalte darf nur einem Feld zugeordnet sein. „Importieren und prüfen“ schickt die Datei mit der Zuordnung (`mapping`) an `POST /api/projects`; danach laufen R01–R10 unverändert. „Spaltenzuordnung korrigieren“ im Projektkopf öffnet die Zuordnung mit den gespeicherten Werten erneut und legt beim Import ein **neues Projekt** an; das alte bleibt erhalten.
+
+**Kopfzeile und Synonyme** (Groß-/Kleinschreibung, `. : - _ /`, Zeilenumbrüche und Leerzeichen werden ignoriert; zuerst genauer Treffer, dann Anfang der Überschrift ab 4 Zeichen). Die Kopfzeile ist die Zeile mit den meisten Treffern in den ersten 30 Zeilen (mindestens 2). Bei mehreren Blättern gewinnt das Blatt mit den besten Treffern.
+
+| Feld | Synonyme (`HEADER_SYNONYMS` in `backend/app/importers/excel.py`) |
+| --- | --- |
+| OZ* | oz, ordnungszahl, pos, pos.-nr., position, positionsnummer, nr, lfd. nr. |
+| Kurztext* | kurztext, bezeichnung, leistung, leistungsbeschreibung, text, beschreibung |
+| Langtext | langtext, ausführliche beschreibung, beschreibung lang |
+| Menge | menge, lv-menge, masse, anzahl, qty |
+| Einheit | einheit, me, eh, einh, mengeneinheit |
+| EP | ep, einheitspreis, epreis, preis je einheit |
+| GP | gp, gesamtpreis, gesamtbetrag, gpreis, betrag |
+| Positionsart | art, positionsart, postyp, positionstyp |
+
+**Gliederung aus der OZ.** Eine Zeile, deren OZ (an den Punkten getrennt) der Anfang der OZ einer späteren Zeile ist, ist ein Titel (`01`) oder Untertitel (`01.01`); Positionen gehören zum tiefsten passenden Titel. Es gibt kein Los. Steht in einer Titelzeile ein Betrag in der GP-Spalte, wird er als Titelsumme übernommen (R04 vergleicht ihn mit der Summe der Positionen). Positionen vor dem ersten Titel haben keinen Titel.
+
+**Vorbemerkungen.** Zeilen ohne OZ mit Text (Kurz- oder Langtext) sind Vorbemerkungen des zuletzt gelesenen Titels, vor dem ersten Titel des gesamten LV. Zeilen ohne OZ mit Menge oder Preisen (z. B. Summenzeilen) werden übersprungen und als Warnung gemeldet.
+
+**Zahlen.** Deutsche Schreibweise `1.234,56`, `12,5`, `12,50 €`; echte Excel-Zahlen werden ohne Gleitkomma-Rundung gelesen. `1.234` ohne Komma gilt als Tausenderpunkt (1234) und erzeugt eine Warnung im Importprotokoll. Eine **leere Zelle ist unbekannt und nie 0**; eine ausdrückliche 0 bleibt 0. Text, der keine Zahl ist (z. B. „ca. 5“), steht mit Zeilennummer unter „Nicht lesbare Stellen“ und wird nicht verwendet; die übrigen Positionen bleiben erhalten. Formeln ohne gespeicherten Wert (Datei nie in Excel geöffnet) gelten als unbekannt und werden gemeldet.
+
+**Positionsart.** Text mit „Bedarf“ oder „Eventual“ ist eine Bedarfsposition (nicht in der LV-Summe), mit „Wahl“ oder „Alternativ“ eine Wahlposition (in der LV-Summe), sonst eine normale Position.
+
+**Hinweise und Grenzen.** Die OZ-Spalte sollte als Text formatiert sein: Excel macht aus `01.10` sonst die Zahl 1,1. Pro Blatt werden höchstens 50.000 Zeilen gelesen (sonst Warnung). Ein Excel-Feld fasst höchstens 32.767 Zeichen. Eine Position, deren OZ der Anfang einer späteren OZ ist (z. B. `01.0010` und `01.0010.01`), wird als Titel gelesen; dafür gibt es keine Zuordnung.
+
+**Probelauf ohne eigene Excel-Datei.** `make excel-sample` (oder `uv run python scripts/make_excel_sample.py [Pfad-zur-X83]`) schreibt aus `GAEB-[PROJEKT_004].X83` die Datei `cache/samples/GAEB-[PROJEKT_004].xlsx` (Spalten OZ, Kurztext, Langtext, Menge, Einheit, EP, GP, Positionsart, zwei Zeilen vor der Kopfzeile). Der Ordner `cache/` ist von Git ausgeschlossen; die Datei enthält NDA-Daten und wird nie eingecheckt.
+
+**Prüfung gegen den XML-Import.** `backend/tests/test_excel_import.py` exportiert alle vier echten X83-Dateien im Speicher nach Excel und vergleicht den Excel-Import mit dem XML-Import: gleiche Positionen (OZ, Kurztext, Menge, Einheit, Art, in Summe), Langtext, Gliederung, Vorbemerkungen und dieselben Regelbefunde. Bewusst ausgenommen sind nur: `lump_sum` (kein Excel-Feld; nur R10 liest es, und R10 braucht ein vollständig bepreistes LV), die Quellverweise (Blatt und Zeile statt XML-Element) und Texte über 32.767 Zeichen (eine Position der SAS-Datei hat 193.264 Zeichen Langtext; im Test wird bis zur Zellgrenze verglichen). Mengen ab 1.000 stehen im Export als „1.400“ und lösen die Tausender-Warnung aus.
 
 ## Auswertung (`make evaluate`)
 

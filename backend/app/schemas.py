@@ -3,7 +3,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class NodeKind(StrEnum):
@@ -16,6 +16,22 @@ class ItemType(StrEnum):
     NORMAL = "normal"
     CONTINGENCY = "contingency"
     ALTERNATIVE = "alternative"
+
+
+class ExcelField(StrEnum):
+    """Target fields of the Excel column mapping, in the order they are detected."""
+
+    OZ = "oz"
+    SHORT_TEXT = "short_text"
+    LONG_TEXT = "long_text"
+    QUANTITY = "quantity"
+    UNIT = "unit"
+    UNIT_PRICE = "unit_price"
+    TOTAL_PRICE = "total_price"
+    ITEM_TYPE = "item_type"
+
+
+REQUIRED_EXCEL_FIELDS = (ExcelField.OZ, ExcelField.SHORT_TEXT)
 
 
 class Severity(StrEnum):
@@ -102,10 +118,45 @@ class ImportLog(BaseModel):
     warnings: list[ImportIssue] = Field(default_factory=list)
 
 
+class ExcelMapping(BaseModel):
+    """Which sheet, which header row (1-based Excel row) and which column (0-based) per field."""
+
+    sheet: str
+    header_row: int = Field(ge=1)
+    columns: dict[ExcelField, int]
+
+    @model_validator(mode="after")
+    def _columns_are_distinct(self) -> "ExcelMapping":
+        indexes = list(self.columns.values())
+        if any(index < 0 for index in indexes):
+            raise ValueError("column index must not be negative")
+        if len(set(indexes)) != len(indexes):
+            raise ValueError("a column is mapped to more than one field")
+        return self
+
+
+class ExcelColumn(BaseModel):
+    index: int
+    letter: str
+    header: str
+    samples: list[str] = Field(default_factory=list)
+
+
+class ExcelPreview(BaseModel):
+    filename: str
+    sheets: list[str]
+    mapping: ExcelMapping
+    columns: list[ExcelColumn]
+    missing_required: list[ExcelField]
+    detected: bool
+
+
 class Project(BaseModel):
     id: str
     filename: str
     exchange_phase: str | None = None
+    source_format: Literal["gaeb_xml", "excel"] = "gaeb_xml"
+    excel_mapping: ExcelMapping | None = None
     source_sha256: str
     created_at: datetime
     import_log: ImportLog
@@ -117,6 +168,8 @@ class BoQDocument(BaseModel):
     items: list[Item]
     import_log: ImportLog
     exchange_phase: str | None = None
+    source_format: Literal["gaeb_xml", "excel"] = "gaeb_xml"
+    excel_mapping: ExcelMapping | None = None
     preliminary_remarks: list[str] = Field(default_factory=list)
 
 

@@ -225,7 +225,7 @@ ${ENV}
 1. Run every test command and report each result:\n${plan.test_commands.map(c => `   ${c}`).join('\n')}
    Also run the full existing backend and frontend test suites to catch regressions.
 2. Trial run: start the app (\`make dev\` if make exists, otherwise the documented no-make equivalent; run in background, wait for health), then:\n${plan.trial_run.map(s => `   - ${s}`).join('\n')}
-   Use the real file(s) in "${DATA_DIR}/", including 501-24-01_GAEB-XML_sas.x83 for the other namespace. Confirm a faulty/garbage file gives an understandable error, not a crash. Stop every process you started.
+   Use the real file(s) in "${DATA_DIR}/", including 501-24-01_GAEB-XML_sas.x83 for the other namespace. Confirm a faulty/garbage file gives an understandable error, not a crash. Stop every process you started by its PID only (record the PIDs when you start them); NEVER use pkill/killall or kill by name or port, because other app instances (e.g. a user preview) may be running.
 3. Report selected/reviewed coverage and label status from data/ground_truth.json. Score only if evaluation_ready=true with approved labels; otherwise say accuracy is not measured.
 Report failures with minimal excerpts. Do not log BoQ content beyond what identifies the failure.`,
   { label: 'tester', phase: 'Verify', schema: TEST, ...M.tester },

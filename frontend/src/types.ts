@@ -61,10 +61,45 @@ export interface ImportLog {
   warnings: ImportIssue[];
 }
 
+export type ExcelField =
+  | "oz"
+  | "short_text"
+  | "long_text"
+  | "quantity"
+  | "unit"
+  | "unit_price"
+  | "total_price"
+  | "item_type";
+
+/** Column indexes are 0-based, `header_row` is the 1-based Excel row. */
+export interface ExcelMapping {
+  sheet: string;
+  header_row: number;
+  columns: Partial<Record<ExcelField, number>>;
+}
+
+export interface ExcelColumn {
+  index: number;
+  letter: string;
+  header: string;
+  samples: string[];
+}
+
+export interface ExcelPreview {
+  filename: string;
+  sheets: string[];
+  mapping: ExcelMapping;
+  columns: ExcelColumn[];
+  missing_required: ExcelField[];
+  detected: boolean;
+}
+
 export interface Project {
   id: string;
   filename: string;
   exchange_phase: string | null;
+  source_format?: "gaeb_xml" | "excel";
+  excel_mapping?: ExcelMapping | null;
   source_sha256: string;
   created_at: string;
   import_log: ImportLog;

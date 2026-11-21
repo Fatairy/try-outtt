@@ -2,9 +2,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { syntheticResult } from "./syntheticResult";
+import { syntheticExcelPreview, syntheticExcelResult, syntheticResult } from "./syntheticResult";
 
 const fetchMock = vi.fn();
+const FILE_LABEL = "GAEB-XML- oder Excel-Datei auswählen";
+const EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -14,7 +16,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 async function upload(name: string) {
-  const input = screen.getByLabelText("XML-Datei auswählen") as HTMLInputElement;
+  const input = screen.getByLabelText(FILE_LABEL) as HTMLInputElement;
   await userEvent.upload(input, new File(["<GAEB/>"], name, { type: "application/xml" }));
   await userEvent.click(screen.getByRole("button", { name: "Importieren und prüfen" }));
 }
@@ -206,5 +208,218 @@ describe("App", () => {
     await userEvent.click(screen.getByRole("button", { name: "Projekt und Upload löschen" }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText("synthetisch.x83")).toBeInTheDocument();
+  });
+});
+
+describe("App with Excel import", () => {
+  async function chooseExcel(name = "lv.xlsx") {
+    const input = screen.getByLabelText(FILE_LABEL) as HTMLInputElement;
+    await userEvent.upload(input, new File(["xlsx"], name, { type: EXCEL_TYPE }));
+    await userEvent.click(screen.getByRole("button", { name: "Importieren und prüfen" }));
+  }
+
+  const confirm = () => screen.getByRole("button", { name: "Importieren und prüfen" });
+
+  async function importExcel() {
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticExcelPreview));
+    render(<App />);
+    await chooseExcel("synthetisch.xlsx");
+    await screen.findByRole("heading", { name: "Excel-Spalten zuordnen" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticExcelResult));
+    await userEvent.click(confirm());
+    await screen.findByText("Excel · Blatt „LV“");
+  }
+
+  it("names Excel in the upload form and in the footer", () => {
+    render(<App />);
+    expect(screen.getByText("Schritt 1 · GAEB DA XML oder Excel")).toBeInTheDocument();
+    expect(
+      screen.getByText("X81, X83, X84, X86 oder Excel (.xlsx) · maximal 25 MB · lokale Verarbeitung"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(FILE_LABEL)).toHaveAttribute(
+      "accept",
+      ".xml,.x81,.x83,.x84,.x86,.xlsx,.xlsm",
+    );
+    expect(
+      screen.getByText("Import GAEB XML und Excel · formale Regelprüfung R01–R10"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Milestone 1/)).toBeNull();
+  });
+
+  it("previews an .xlsx first, then imports it with the confirmed mapping", async () => {
+    await importExcel();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [previewUrl, previewInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(previewUrl).toBe("/api/excel/preview");
+    expect((previewInit.body as FormData).get("file")).toBeInstanceOf(File);
+
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/projects");
+    const body = init.body as FormData;
+    expect((body.get("file") as File).name).toBe("synthetisch.xlsx");
+    expect(JSON.parse(body.get("mapping") as string)).toEqual(syntheticExcelPreview.mapping);
+
+    // The mapping panel is gone and the findings are shown.
+    expect(screen.queryByRole("heading", { name: "Excel-Spalten zuordnen" })).toBeNull();
+    expect(screen.getAllByRole("article")).toHaveLength(5);
+    expect(metric("Positionen")).toHaveTextContent("5");
+  });
+
+  it("does not call the preview for an XML upload", async () => {
+    await importSyntheticResult();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe("/api/projects");
+    expect(screen.getByText("GAEB DA XML · X83")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Spaltenzuordnung korrigieren" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Excel-Spalten zuordnen" })).toBeNull();
+  });
+
+  it("shows the German detail of a failed preview and keeps the previous result", async () => {
+    await importSyntheticResult();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ detail: "Die Datei „kaputt.xlsx“ ist keine lesbare Excel-Datei (.xlsx)." }, 422),
+    );
+    await userEvent.click(screen.getByText("Anderes Leistungsverzeichnis prüfen"));
+    await chooseExcel("kaputt.xlsx");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Import nicht möglich");
+    expect(alert).toHaveTextContent("Die Datei „kaputt.xlsx“ ist keine lesbare Excel-Datei (.xlsx).");
+    expect(screen.queryByRole("heading", { name: "Excel-Spalten zuordnen" })).toBeNull();
+    expect(screen.getByText("synthetisch.x83")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(5);
+  });
+
+  it("keeps the panel open and shows the error when the import fails", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticExcelPreview));
+    render(<App />);
+    await chooseExcel();
+    await screen.findByRole("heading", { name: "Excel-Spalten zuordnen" });
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ detail: "Die Spaltenzuordnung ist ungültig (z. B. eine Spalte doppelt zugeordnet)." }, 422),
+    );
+    await userEvent.click(confirm());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Die Spaltenzuordnung ist ungültig");
+    expect(screen.getByRole("heading", { name: "Excel-Spalten zuordnen" })).toBeInTheDocument();
+    expect(confirm()).toBeEnabled();
+  });
+
+  it("asks for a new preview when the sheet or the header row is changed", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticExcelPreview));
+    render(<App />);
+    await chooseExcel();
+    await screen.findByRole("heading", { name: "Excel-Spalten zuordnen" });
+
+    const other = {
+      ...syntheticExcelPreview,
+      mapping: { sheet: "Deckblatt", header_row: 1, columns: {} },
+      detected: false,
+      missing_required: ["oz", "short_text"],
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(other));
+    await userEvent.selectOptions(screen.getByLabelText("Tabellenblatt"), "Deckblatt");
+    expect(
+      await screen.findByText("Spalten konnten nicht automatisch erkannt werden – bitte zuordnen."),
+    ).toBeInTheDocument();
+    let body = (fetchMock.mock.calls[1] as [string, RequestInit])[1].body as FormData;
+    expect(body.get("sheet")).toBe("Deckblatt");
+    expect(body.has("header_row")).toBe(false);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticExcelPreview));
+    const row = screen.getByLabelText("Kopfzeile");
+    await userEvent.clear(row);
+    await userEvent.type(row, "3{Enter}");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    body = (fetchMock.mock.calls[2] as [string, RequestInit])[1].body as FormData;
+    expect(body.get("sheet")).toBe("Deckblatt");
+    expect(body.get("header_row")).toBe("3");
+  });
+
+  it("cancels the mapping and shows the upload form again", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticExcelPreview));
+    render(<App />);
+    await chooseExcel();
+    await screen.findByRole("heading", { name: "Excel-Spalten zuordnen" });
+    await userEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+    expect(screen.queryByRole("heading", { name: "Excel-Spalten zuordnen" })).toBeNull();
+    expect(screen.getByLabelText(FILE_LABEL)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the source of an Excel project and the button to correct the mapping", async () => {
+    await importExcel();
+    expect(screen.getByText("Excel · Blatt „LV“")).toBeInTheDocument();
+    expect(screen.queryByText(/^GAEB DA XML · /)).toBeNull();
+    expect(screen.getByRole("button", { name: "Spaltenzuordnung korrigieren" })).toBeInTheDocument();
+  });
+
+  it("re-imports with a corrected mapping into a new project and keeps the old one", async () => {
+    await importExcel();
+    const corrected = {
+      ...syntheticExcelResult.project.excel_mapping!,
+      columns: { oz: 0, short_text: 2, long_text: 1, quantity: 3, unit: 4 },
+    };
+    const correctedResult = {
+      ...syntheticExcelResult,
+      project: { ...syntheticExcelResult.project, id: "second-project", excel_mapping: corrected },
+    };
+    // The preview of the held file returns the auto-detected mapping; the panel must still
+    // start with the mapping of the current project.
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticExcelPreview));
+    await userEvent.click(screen.getByRole("button", { name: "Spaltenzuordnung korrigieren" }));
+    await screen.findByRole("heading", { name: "Excel-Spalten zuordnen" });
+    const previewBody = (fetchMock.mock.calls[2] as [string, RequestInit])[1].body as FormData;
+    expect(previewBody.get("sheet")).toBe("LV");
+    expect(previewBody.get("header_row")).toBe("3");
+    expect((previewBody.get("file") as File).name).toBe("synthetisch.xlsx");
+
+    await userEvent.selectOptions(screen.getByLabelText("Kurztext*"), "2");
+    await userEvent.selectOptions(screen.getByLabelText("Langtext"), "1");
+    fetchMock.mockResolvedValueOnce(jsonResponse(correctedResult));
+    await userEvent.click(confirm());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+
+    const [url, init] = fetchMock.mock.calls[3] as [string, RequestInit];
+    expect(url).toBe("/api/projects");
+    expect(JSON.parse((init.body as FormData).get("mapping") as string)).toEqual(corrected);
+    expect(((init.body as FormData).get("file") as File).name).toBe("synthetisch.xlsx");
+    // No DELETE call: the first project stays on the server.
+    expect(fetchMock.mock.calls.map((call) => (call[1] as RequestInit).method)).not.toContain(
+      "DELETE",
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Excel-Spalten zuordnen" })).toBeNull(),
+    );
+  });
+
+  it("starts the correction with the mapping of the current project", async () => {
+    await importExcel();
+    const swapped = {
+      ...syntheticExcelPreview,
+      mapping: { sheet: "LV", header_row: 3, columns: { oz: 0, short_text: 1 } },
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(swapped));
+    await userEvent.click(screen.getByRole("button", { name: "Spaltenzuordnung korrigieren" }));
+    await screen.findByRole("heading", { name: "Excel-Spalten zuordnen" });
+    // Menge and Einheit come from the stored project mapping, not from the new detection.
+    expect((screen.getByLabelText("Menge") as HTMLSelectElement).value).toBe("3");
+    expect((screen.getByLabelText("Einheit") as HTMLSelectElement).value).toBe("4");
+  });
+
+  it("removes the correction button once the project is deleted", async () => {
+    await importExcel();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await userEvent.click(screen.getByRole("button", { name: "Projekt und Upload löschen" }));
+    await waitFor(() => expect(screen.queryByText("Excel · Blatt „LV“")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Spaltenzuordnung korrigieren" })).toBeNull();
+  });
+
+  it("offers no correction after an XML project replaced the Excel project", async () => {
+    await importExcel();
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticResult));
+    await userEvent.click(screen.getByText("Anderes Leistungsverzeichnis prüfen"));
+    await upload("synthetisch.x83");
+    await screen.findByText("GAEB DA XML · X83");
+    expect(screen.queryByRole("button", { name: "Spaltenzuordnung korrigieren" })).toBeNull();
   });
 });

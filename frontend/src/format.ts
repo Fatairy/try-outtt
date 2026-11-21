@@ -1,3 +1,5 @@
+import type { ExcelField, Project } from "./types";
+
 export function formatDecimal(value: string | null, maximumFractionDigits = 3): string {
   if (value === null) return "—";
   const numeric = Number(value);
@@ -36,4 +38,25 @@ export const itemTypeLabels = {
 export function formatExchangePhase(phase: string | null): string {
   if (!phase) return "GAEB DA XML";
   return /^\d+$/.test(phase) ? `GAEB DA XML · X${phase}` : `GAEB DA XML · ${phase}`;
+}
+
+/** Target fields of the Excel column mapping in display order, with the German UI names. */
+export const excelFields: { field: ExcelField; label: string; required: boolean }[] = [
+  { field: "oz", label: "Ordnungszahl (OZ)", required: true },
+  { field: "short_text", label: "Kurztext", required: true },
+  { field: "long_text", label: "Langtext", required: false },
+  { field: "quantity", label: "Menge", required: false },
+  { field: "unit", label: "Einheit", required: false },
+  { field: "unit_price", label: "Einheitspreis (EP)", required: false },
+  { field: "total_price", label: "Gesamtpreis (GP)", required: false },
+  { field: "item_type", label: "Positionsart", required: false },
+];
+
+/** "Excel · Blatt „LV“" for an Excel project, the exchange phase for a GAEB XML project. */
+export function formatSource(project: Project): string {
+  if (project.source_format === "excel" && project.excel_mapping) {
+    return `Excel · Blatt „${project.excel_mapping.sheet}“`;
+  }
+  if (project.source_format === "excel") return "Excel";
+  return formatExchangePhase(project.exchange_phase);
 }

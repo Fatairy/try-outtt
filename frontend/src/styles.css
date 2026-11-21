@@ -96,6 +96,12 @@ main { width: min(1380px, calc(100% - 40px)); margin: 0 auto; padding: 48px 0 64
 .project-strip .step-label { margin: 0; }
 .project-strip strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-strip > div > span:last-child { font-size: 12px; color: var(--muted); }
+.secondary-button {
+  border: 1px solid #9caaa4; border-radius: 10px; padding: 8px 14px; background: var(--paper);
+  color: var(--teal-dark); font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.secondary-button:hover:not(:disabled) { background: var(--teal-soft); }
+.strip-actions { display: flex; align-items: center; gap: 14px; }
 .danger-button, .text-button { border: 0; background: transparent; color: var(--red); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .import-log, .findings-panel { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 18px; }
@@ -208,3 +214,25 @@ footer { display: flex; justify-content: space-between; gap: 20px; width: min(13
   .table-tools label { width: 100%; }
   footer { flex-direction: column; }
 }
+
+/* Excel column mapping (step 1b) */
+.mapping-panel {
+  padding: 26px; margin-bottom: 20px; background: var(--paper); border: 1px solid var(--line);
+  border-radius: 16px; box-shadow: 0 8px 28px rgba(23, 42, 46, 0.04);
+}
+.mapping-file { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+.mapping-notice { margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; font-size: 14px; color: var(--teal-dark); background: var(--teal-soft); }
+.mapping-notice.warn { color: #6d4300; background: #fdf0d8; }
+.mapping-sheet-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 16px; }
+.mapping-sheet-row label, .mapping-field label { font-size: 13px; font-weight: 700; color: var(--ink); }
+.mapping-sheet-row input { width: 84px; }
+.mapping-panel select, .mapping-panel input[type="number"] {
+  border: 1px solid #9caaa4; border-radius: 8px; padding: 8px 10px; background: #fafbf9; color: var(--ink); min-width: 0;
+}
+.mapping-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 18px; margin-bottom: 14px; }
+.mapping-field { display: flex; flex-direction: column; gap: 6px; }
+.field-error { color: var(--red); font-size: 12px; font-weight: 700; margin: 0; }
+.mapping-table { max-height: 260px; overflow: auto; margin: 16px 0; }
+.mapping-table td:last-child { color: var(--muted); }
+.mapping-actions { display: flex; justify-content: flex-end; align-items: center; gap: 18px; }
+.mapping-actions .text-button { color: var(--muted); }

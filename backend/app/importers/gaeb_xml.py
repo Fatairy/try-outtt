@@ -13,7 +13,7 @@ No BoQ content is ever written to a log by this module.
 """
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from functools import lru_cache
 
 from lxml import etree
@@ -22,12 +22,13 @@ from ..schemas import (
     BoQDocument,
     BoQNode,
     ImportIssue,
-    ImportLog,
     Item,
     ItemType,
     NodeKind,
 )
+from .common import build_import_log, shorten, single_line, unique_id
 from .errors import ImportError_
+from .numbers import parse_decimal
 
 ACCEPTED_PHASES = ("81", "83", "84", "86")
 # The GAEB hierarchy has a handful of levels; deeper nesting is treated as damaged input.
@@ -36,7 +37,6 @@ MAX_DEPTH = 24
 MIN_LINES_FOR_LINE_REFERENCES = 10
 
 _WHITESPACE = re.compile(r"\s+")
-_PLAIN_NUMBER = re.compile(r"^[+-]?\d+(?:[.,]\d+)?$")
 _BLOCK_ELEMENTS = frozenset({"p", "div", "tr", "td", "th", "li", "table"})
 # Bedarfspositionen: WithoutTotal stays out of the BoQ total, WithTotal is included.
 _CONTINGENCY_MARKERS = frozenset({"WithoutTotal", "WithTotal"})
@@ -110,26 +110,6 @@ def _rich_text(element: etree._Element | None) -> str:
     return "\n".join(cleaned).strip()
 
 
-def _single_line(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _parse_decimal(raw: str) -> Decimal:
-    """Plain decimal numbers only; exponents, NaN and Infinity are rejected."""
-    candidate = raw.strip()
-    if not _PLAIN_NUMBER.match(candidate):
-        raise ValueError("not a plain decimal number")
-    try:
-        return Decimal(candidate.replace(",", "."))
-    except InvalidOperation as error:  # pragma: no cover - guarded by the pattern
-        raise ValueError("not a decimal number") from error
-
-
-def _shorten(raw: str, limit: int = 40) -> str:
-    raw = _single_line(raw)
-    return raw if len(raw) <= limit else raw[: limit - 1] + "…"
-
-
 class _Context:
     def __init__(self, has_lot: bool, line_references: bool):
         self.has_lot = has_lot
@@ -146,10 +126,10 @@ class _Context:
         return element.sourceline if self.line_references else None
 
     def unique_node_id(self, base: str) -> str:
-        return _unique(base, self._node_ids)
+        return unique_id(base, self._node_ids)
 
     def unique_item_id(self, base: str) -> str:
-        return _unique(base, self._item_ids)
+        return unique_id(base, self._item_ids)
 
     def unreadable_issue(self, element: etree._Element, oz: str | None, message: str) -> None:
         self.unreadable.append(
@@ -159,16 +139,6 @@ class _Context:
     def warning(self, element: etree._Element | None, message: str) -> None:
         line = self.line_of(element) if element is not None else None
         self.warnings.append(ImportIssue(line=line, message=message))
-
-
-def _unique(base: str, used: set[str]) -> str:
-    candidate = base
-    counter = 1
-    while candidate in used:
-        counter += 1
-        candidate = f"{base}#{counter}"
-    used.add(candidate)
-    return candidate
 
 
 def parse_gaeb_xml(data: bytes, filename: str) -> BoQDocument:
@@ -228,7 +198,9 @@ def parse_gaeb_xml(data: bytes, filename: str) -> BoQDocument:
     return BoQDocument(
         nodes=context.nodes,
         items=context.items,
-        import_log=_import_log(context),
+        import_log=build_import_log(
+            context.nodes, context.items, context.unreadable, context.warnings
+        ),
         exchange_phase=exchange_phase,
         preliminary_remarks=document_remarks,
     )
@@ -243,14 +215,14 @@ def _read_exchange_phase(award: etree._Element | None, context: _Context) -> str
     if phase not in ACCEPTED_PHASES:
         context.warning(
             phase_element,
-            f"Die Austauschphase {_shorten(phase)} gehört nicht zu X81, X83, X84, X86. "
+            f"Die Austauschphase {shorten(phase)} gehört nicht zu X81, X83, X84, X86. "
             "Der Import wird trotzdem fortgesetzt.",
         )
     return phase
 
 
 def _add_text(add_text: etree._Element) -> str:
-    title = _single_line(_rich_text(_child(add_text, "OutlineAddText")))
+    title = single_line(_rich_text(_child(add_text, "OutlineAddText")))
     detail = _rich_text(_child(add_text, "DetailAddText"))
     if title and detail and not detail.startswith(title):
         return f"{title}\n{detail}"
@@ -262,7 +234,7 @@ def _remark_text(remark: etree._Element) -> str:
     detail = _detail_text(complete)
     if detail:
         return detail
-    return _single_line(_outline_text(complete))
+    return single_line(_outline_text(complete))
 
 
 def _detail_text(complete: etree._Element | None) -> str:
@@ -320,7 +292,7 @@ def _walk_category(
         kind = NodeKind.TITLE
     else:
         kind = NodeKind.SUBTITLE
-    name = _single_line(_rich_text(_child(category, "LblTx")))
+    name = single_line(_rich_text(_child(category, "LblTx")))
     body = _child(category, "BoQBody")
     node = BoQNode(
         id=context.unique_node_id(".".join(path_parts)),
@@ -344,10 +316,10 @@ def _node_total(
     if total is None or not (total.text or "").strip():
         return None
     try:
-        return _parse_decimal(total.text or "")
+        return parse_decimal(total.text or "")
     except ValueError:
         context.unreadable_issue(
-            category, None, f"Die Titelsumme „{_shorten(total.text or '')}“ ist keine gültige Zahl."
+            category, None, f"Die Titelsumme „{shorten(total.text or '')}“ ist keine gültige Zahl."
         )
         return None
 
@@ -408,9 +380,9 @@ def _parse_item(
 
     complete = _path(element, "Description", "CompleteText")
     long_text = _detail_text(complete)
-    short_text = _single_line(_outline_text(complete))
+    short_text = single_line(_outline_text(complete))
     if not short_text and long_text:
-        short_text = _single_line(long_text.split("\n", 1)[0])
+        short_text = single_line(long_text.split("\n", 1)[0])
 
     provision_element = _child(element, "Provis")
     provision = (provision_element.text or "").strip() if provision_element is not None else ""
@@ -458,28 +430,9 @@ def _read_number(
     if not raw:
         return None, None
     try:
-        return _parse_decimal(raw), raw
+        return parse_decimal(raw), raw
     except ValueError:
         context.unreadable_issue(
-            element, oz, f"{label} „{_shorten(raw)}“ ist keine gültige Zahl und wird nicht verwendet."
+            element, oz, f"{label} „{shorten(raw)}“ ist keine gültige Zahl und wird nicht verwendet."
         )
         return None, raw
-
-
-def _import_log(context: _Context) -> ImportLog:
-    counted = [item for item in context.items if item.in_total]
-    priced = [item.total_price for item in counted if item.total_price is not None]
-    if not priced:
-        status = "unpriced"
-        total_amount = None
-    else:
-        status = "priced" if len(priced) == len(counted) else "partial"
-        total_amount = sum(priced, Decimal("0"))
-    return ImportLog(
-        title_count=len(context.nodes),
-        item_count=len(context.items),
-        total_amount=total_amount,
-        total_status=status,
-        unreadable=context.unreadable,
-        warnings=context.warnings,
-    )

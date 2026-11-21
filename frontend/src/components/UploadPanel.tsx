@@ -18,20 +18,20 @@ export function UploadPanel({ busy, onUpload }: Props) {
   return (
     <form className="upload-panel" onSubmit={submit}>
       <div className="upload-copy">
-        <span className="step-label">Schritt 1 · GAEB DA XML</span>
+        <span className="step-label">Schritt 1 · GAEB DA XML oder Excel</span>
         <h2>Leistungsverzeichnis hochladen</h2>
-        <p>X81, X83, X84 oder X86 · maximal 25 MB · lokale Verarbeitung</p>
+        <p>X81, X83, X84, X86 oder Excel (.xlsx) · maximal 25 MB · lokale Verarbeitung</p>
       </div>
       <div className="upload-controls">
         <label className="file-picker">
           <input
             ref={inputRef}
             type="file"
-            accept=".xml,.x81,.x83,.x84,.x86"
+            accept=".xml,.x81,.x83,.x84,.x86,.xlsx,.xlsm"
             disabled={busy}
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
-          <span>{file ? file.name : "XML-Datei auswählen"}</span>
+          <span>{file ? file.name : "GAEB-XML- oder Excel-Datei auswählen"}</span>
         </label>
         <button className="primary-button" type="submit" disabled={!file || busy}>
           {busy ? "Wird importiert und geprüft …" : "Importieren und prüfen"}

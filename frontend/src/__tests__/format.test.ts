@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  excelFields,
   formatCurrency,
   formatDecimal,
   formatExchangePhase,
   formatPercent,
+  formatSource,
 } from "../format";
+import type { Project } from "../types";
 
 describe("format", () => {
   it("formats numbers with German separators", () => {
@@ -34,5 +37,57 @@ describe("format", () => {
     expect(formatExchangePhase("83")).toBe("GAEB DA XML · X83");
     expect(formatExchangePhase("X84")).toBe("GAEB DA XML · X84");
     expect(formatExchangePhase(null)).toBe("GAEB DA XML");
+  });
+});
+
+describe("formatSource", () => {
+  const base: Project = {
+    id: "p",
+    filename: "x",
+    exchange_phase: "83",
+    source_sha256: "0",
+    created_at: "2026-01-01T00:00:00Z",
+    import_log: {
+      title_count: 0,
+      item_count: 0,
+      total_amount: null,
+      total_status: "unpriced",
+      unreadable: [],
+      warnings: [],
+    },
+    preliminary_remarks: [],
+  };
+
+  it("shows the exchange phase for GAEB XML, also for projects without the new field", () => {
+    expect(formatSource(base)).toBe("GAEB DA XML · X83");
+    expect(formatSource({ ...base, source_format: "gaeb_xml" })).toBe("GAEB DA XML · X83");
+  });
+
+  it("shows the sheet for Excel projects", () => {
+    const excel: Project = {
+      ...base,
+      exchange_phase: null,
+      source_format: "excel",
+      excel_mapping: { sheet: "LV", header_row: 3, columns: { oz: 0, short_text: 1 } },
+    };
+    expect(formatSource(excel)).toBe("Excel · Blatt „LV“");
+    expect(formatSource({ ...excel, excel_mapping: null })).toBe("Excel");
+  });
+
+  it("lists the eight mapping fields with Ordnungszahl and Kurztext as required", () => {
+    expect(excelFields.map((entry) => entry.field)).toEqual([
+      "oz",
+      "short_text",
+      "long_text",
+      "quantity",
+      "unit",
+      "unit_price",
+      "total_price",
+      "item_type",
+    ]);
+    expect(excelFields.filter((entry) => entry.required).map((entry) => entry.field)).toEqual([
+      "oz",
+      "short_text",
+    ]);
   });
 });

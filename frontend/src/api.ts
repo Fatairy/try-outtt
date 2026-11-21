@@ -1,4 +1,4 @@
-import type { AnalysisResult } from "./types";
+import type { AnalysisResult, ExcelMapping, ExcelPreview } from "./types";
 
 async function parseResponse<T>(response: Response): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
@@ -12,11 +12,30 @@ async function parseResponse<T>(response: Response): Promise<T> {
   throw new Error(message);
 }
 
-export async function uploadBoq(file: File): Promise<AnalysisResult> {
+export function isExcelFile(name: string): boolean {
+  return /\.(xlsx|xlsm)$/i.test(name);
+}
+
+export async function uploadBoq(file: File, mapping?: ExcelMapping): Promise<AnalysisResult> {
   const body = new FormData();
   body.append("file", file);
+  if (mapping) body.append("mapping", JSON.stringify(mapping));
   const response = await fetch("/api/projects", { method: "POST", body });
   return parseResponse<AnalysisResult>(response);
+}
+
+/** Sheets, columns with samples and the proposed column mapping. Nothing is stored. */
+export async function previewExcel(
+  file: File,
+  sheet?: string,
+  headerRow?: number,
+): Promise<ExcelPreview> {
+  const body = new FormData();
+  body.append("file", file);
+  if (sheet !== undefined) body.append("sheet", sheet);
+  if (headerRow !== undefined) body.append("header_row", String(headerRow));
+  const response = await fetch("/api/excel/preview", { method: "POST", body });
+  return parseResponse<ExcelPreview>(response);
 }
 
 export async function getProject(projectId: string): Promise<AnalysisResult> {

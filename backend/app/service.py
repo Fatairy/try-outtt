@@ -9,14 +9,19 @@ from pathlib import Path, PurePosixPath
 
 from .config import get_settings
 from .database import Store
-from .importers import ImportError_, parse_gaeb_xml
+from .importers import ImportError_, parse_excel, parse_gaeb_xml, preview_excel
 from .rules import run_rules
-from .schemas import AnalysisResult, Finding, ImportIssue, Project
+from .schemas import AnalysisResult, ExcelMapping, ExcelPreview, Finding, ImportIssue, Project
 
 logger = logging.getLogger("boq.service")
 
-ALLOWED_EXTENSIONS = (".x81", ".x83", ".x84", ".x86", ".xml")
+GAEB_EXTENSIONS = (".x81", ".x83", ".x84", ".x86", ".xml")
+EXCEL_EXTENSIONS = (".xlsx", ".xlsm")
+ALLOWED_EXTENSIONS = GAEB_EXTENSIONS + EXCEL_EXTENSIONS
 MAX_FILENAME_LENGTH = 200
+INVALID_MAPPING_MESSAGE = (
+    "Die Spaltenzuordnung ist ungültig (z. B. eine Spalte doppelt zugeordnet)."
+)
 
 
 class UploadTooLargeError(Exception):
@@ -50,7 +55,8 @@ def _unique_findings(findings: list[Finding]) -> list[Finding]:
     return unique
 
 
-def analyse_upload(filename: str | None, data: bytes) -> AnalysisResult:
+def _check_upload(filename: str | None, data: bytes) -> tuple[str, str]:
+    """Display name and extension of an upload that passed the size and format checks."""
     settings = get_settings()
     name = display_filename(filename)
     limit_mb = settings.max_upload_bytes / (1024 * 1024)
@@ -59,14 +65,58 @@ def analyse_upload(filename: str | None, data: bytes) -> AnalysisResult:
             f"Die Datei ist größer als das Limit von {limit_mb:.0f} MB und wurde nicht verarbeitet."
         )
     extension = _extension(name)
+    if extension == ".xls":
+        raise ImportError_(
+            "Das alte Excel-Format .xls wird nicht unterstützt. "
+            "Bitte die Datei als .xlsx speichern."
+        )
     if extension not in ALLOWED_EXTENSIONS:
         raise ImportError_(
             "Dieses Dateiformat wird nicht unterstützt. Bitte eine GAEB-DA-XML-Datei "
-            "(.x81, .x83, .x84, .x86 oder .xml) hochladen."
+            "(.x81, .x83, .x84, .x86 oder .xml) oder eine Excel-Datei (.xlsx, .xlsm) hochladen."
         )
+    return name, extension
+
+
+def preview_upload(
+    filename: str | None,
+    data: bytes,
+    sheet: str | None = None,
+    header_row: int | None = None,
+) -> ExcelPreview:
+    """Sheets, columns and the proposed column mapping of an Excel upload. Stores nothing."""
+    name, extension = _check_upload(filename, data)
+    if extension not in EXCEL_EXTENSIONS:
+        raise ImportError_(
+            "Die Spaltenzuordnung gibt es nur für Excel-Dateien (.xlsx, .xlsm). "
+            "GAEB-Dateien werden direkt importiert."
+        )
+    if header_row is not None and header_row < 1:
+        raise ImportError_("Die Kopfzeile muss eine Zeilennummer ab 1 sein.")
+    started = time.perf_counter()
+    preview = preview_excel(data, name, sheet, header_row)
+    logger.info(
+        "excel_previewed sheets=%d columns=%d detected=%s ms=%d",
+        len(preview.sheets),
+        len(preview.columns),
+        preview.detected,
+        round((time.perf_counter() - started) * 1000),
+    )
+    return preview
+
+
+def analyse_upload(
+    filename: str | None, data: bytes, mapping: ExcelMapping | None = None
+) -> AnalysisResult:
+    name, extension = _check_upload(filename, data)
+    if mapping is not None and extension not in EXCEL_EXTENSIONS:
+        raise ImportError_(INVALID_MAPPING_MESSAGE)
 
     started = time.perf_counter()
-    document = parse_gaeb_xml(data, name)
+    if extension in EXCEL_EXTENSIONS:
+        document = parse_excel(data, name, mapping)
+    else:
+        document = parse_gaeb_xml(data, name)
     parsed = time.perf_counter()
 
     failed_rules: list[str] = []
@@ -94,6 +144,8 @@ def analyse_upload(filename: str | None, data: bytes) -> AnalysisResult:
         id=str(uuid.uuid4()),
         filename=name,
         exchange_phase=document.exchange_phase,
+        source_format=document.source_format,
+        excel_mapping=document.excel_mapping,
         source_sha256=hashlib.sha256(data).hexdigest(),
         created_at=datetime.now(UTC),
         import_log=import_log,
@@ -103,7 +155,7 @@ def analyse_upload(filename: str | None, data: bytes) -> AnalysisResult:
         project=project, nodes=document.nodes, items=document.items, findings=findings
     )
 
-    upload_dir = settings.upload_dir
+    upload_dir = get_settings().upload_dir
     upload_dir.mkdir(parents=True, exist_ok=True)
     upload_path = upload_dir / f"{project.id}{extension}"
     upload_path.write_bytes(data)
@@ -114,8 +166,9 @@ def analyse_upload(filename: str | None, data: bytes) -> AnalysisResult:
         raise
 
     logger.info(
-        "project_analysed id=%s items=%d nodes=%d findings=%d parse_ms=%d rules_ms=%d",
+        "project_analysed id=%s format=%s items=%d nodes=%d findings=%d parse_ms=%d rules_ms=%d",
         project.id,
+        project.source_format,
         len(document.items),
         len(document.nodes),
         len(findings),

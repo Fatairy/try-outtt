@@ -2,6 +2,18 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
+## Milestone 3: Excel import with automatic column detection and manual mapping (commit: set by the release step)
+- Excel upload (`.xlsx`, `.xlsm`) into the common data model (F1.2, F1.5-F1.7); `.xls` and CSV give a German message. Decisions and the eight accepted defaults: [ADR 0008](adr/0008-excel-import-mapping.md).
+- Backend: `backend/app/importers/excel.py` (`preview_excel`, `parse_excel`, `detect_mapping`, `cell_decimal`, `HEADER_SYNONYMS`), shared helpers moved to `importers/common.py` and `importers/numbers.py` (XML behaviour unchanged), schemas `ExcelMapping`/`ExcelPreview`, `Project.source_format` and `Project.excel_mapping`, `POST /api/excel/preview`, form field `mapping` on `POST /api/projects`. New dependencies: `openpyxl`, `defusedxml`.
+- Hierarchy from OZ prefixes (no Los), notes become Vorbemerkungen, title totals are kept, empty cell = unknown (never 0), `1.234` = 1234 with a warning, Bedarfsposition outside and Wahlposition inside the total, formulas without stored value are reported, one bad row never stops the import.
+- Frontend: `ExcelMappingPanel` (sheet, Kopfzeile, one select per field, headers with samples, duplicate and missing-required checks), upload flow with preview, "Spaltenzuordnung korrigieren" (new project, old one stays), `formatSource`. Footer and upload texts name Excel.
+- `scripts/make_excel_sample.py` and `make excel-sample`: trial-run xlsx derived from a real X83 into git-ignored `cache/samples/`.
+- Tests: 399 pytest (115 in `backend/tests/test_excel_import.py`, 23 new API tests) and 76 vitest (34 new), up from 261 and 42. Equivalence with the XML import on all four real X83 files (items, hierarchy, notes, rule findings). Documented exclusions: `lump_sum`, `source_*` references and the 32,767-character cell limit (one SAS item has 193,264 characters). 2,000-item xlsx: import plus rules about 0.25 s (limit 5 s).
+- Trial run in a real browser: the derived xlsx gives the same items, titles, totals and findings as the X83 for `GAEB-[PROJEKT_004]` (50 items, 4 titles, 7 x R05) and `501-24-01_GAEB-XML_sas.x83` (296 items, 25 titles, 6 x R07 and 1 x R02).
+- Evaluation status: 91 selected items, 0 approved labels, `evaluation_ready=false`; accuracy not measured ("Genauigkeit nicht gemessen"). Excel input is outside the reviewed subset.
+- Not changed: the original dataset and `data/`.
+- Fix rounds: 0. Tokens before release: output tokens plan 12607, build 168915, verify 11571, release 0, total 193093 (the full total is added by the main session after the run).
+
 ## Milestone 2: rules R05-R10 and evaluation against reviewed subset (`09374c9`)
 - Rules R05 (Langtext), R06 (Einheit zur Leistung, JSON config `backend/app/rules/config/r06_unit_fit.json`), R07 (Dublette), R08 (Mengenausreißer), R09 (Einheitspreis), R10 (Pauschale, category risk), each in `backend/app/rules/rNN.py` with hit and non-hit tests. Registry now holds R01-R10 ([ADR 0006](adr/0006-rule-registry-and-isolation.md)).
 - `backend/app/rules/similarity.py`: number-signature buckets and bounded pair generation shared by R07-R09 ([ADR 0007](adr/0007-similarity-number-signature-buckets.md)); thresholds and defaults in [ADR 0005](adr/0005-milestone-2-decisions.md).
