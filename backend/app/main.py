@@ -6,7 +6,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from . import service
+from . import project_details, service
+from .pricing import router as pricing_router
 from .config import get_settings
 from .importers import ImportError_
 from .schemas import (
@@ -54,6 +55,13 @@ async def validation_handler(request: Request, error: RequestValidationError) ->
     # Only the path and the location of the failing field are inspected, never a value.
     if request.url.path.endswith("/review"):
         return _german(422, INVALID_REVIEW_MESSAGE)
+    if request.url.path.endswith(("/estimates", "/cost-recipes", "/details")):
+        # Our own validators raise German messages; built-in (English) ones get the generic text.
+        for problem in error.errors():
+            message = str(problem.get("msg", ""))
+            if message.startswith("Value error, "):
+                return _german(422, message.removeprefix("Value error, "))
+        return _german(422, INVALID_REQUEST_MESSAGE)
     if any("file" in problem.get("loc", ()) for problem in error.errors()):
         return _german(422, NO_FILE_MESSAGE)
     return _german(422, INVALID_REQUEST_MESSAGE)
@@ -132,3 +140,9 @@ async def delete_project(project_id: str) -> Response:
     if not found:
         raise HTTPException(status_code=404, detail="Das Projekt wurde nicht gefunden.")
     return Response(status_code=204)
+
+
+# Pricing sprint (ADR 0012): Person C's project details and Person B's pricing endpoints.
+# Mounted last so the existing upload/findings routes and response shapes stay unchanged.
+project_details.setup(app)
+pricing_router.setup(app)
