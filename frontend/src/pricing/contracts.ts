@@ -95,6 +95,8 @@ export interface EstimateItem {
   bid_total: Scenario | null;
   supplier_count: number;
   observation_count: number;
+  /** Distinct earlier projects behind installed_benchmark. */
+  benchmark_projects?: number;
   evidence: Evidence[];
   assumptions: string[];
   missing: string[];
@@ -146,6 +148,24 @@ export interface Estimate {
   items: EstimateItem[];
   titles?: TitleTotal[];
   material_groups?: MaterialGroup[];
+  /** Comparison prices from earlier projects: quantity x installed selling rate, no margin. */
+  benchmark_totals?: Scenario;
+  benchmark_coverage?: BenchmarkCoverage | null;
+  excluded_sources?: ExcludedSource[];
+}
+
+export interface BenchmarkCoverage {
+  matched_items: number;
+  active_items: number;
+  source_projects: number;
+  pool_size: number;
+  total_kind: "complete_total" | "partial_subtotal";
+}
+
+export interface ExcludedSource {
+  source_id: string;
+  reason: string;
+  share: number;
 }
 
 /* ---------- Cost recipes (Person B endpoints) ---------- */

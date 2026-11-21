@@ -110,6 +110,62 @@ export const evidenceLevelLabels: Record<MaterialGroup["evidence_level"], string
 };
 
 /* ---------- Small views ---------- */
+function BenchmarkBlock({ estimate }: { estimate: Estimate }) {
+  const coverage = estimate.benchmark_coverage!;
+  const totals = estimate.benchmark_totals ?? { lower: null, optimal: null, upper: null };
+  const excluded = estimate.excluded_sources ?? [];
+  return (
+    <section className="benchmark-block" aria-labelledby="benchmark-heading">
+      <div className="result-header" style={{ marginBottom: 8 }}>
+        <div>
+          <span className="step-label">Marktvergleich</span>
+          <h3 id="benchmark-heading">Vergleichspreise aus Vorprojekten (Einbaupreise, netto)</h3>
+        </div>
+        <span className={`total-kind ${coverage.total_kind === "complete_total" ? "complete" : "partial"}`}>
+          {coverage.matched_items} von {coverage.active_items} Positionen
+        </span>
+      </div>
+      {coverage.matched_items === 0 ? (
+        <p className="info-banner">
+          Für keine Position wurde ein vergleichbarer Einbaupreis gefunden (gleiche Einheit, gleiche Kennzahlen wie
+          DN, ähnlicher Text). Es werden keine Preise geschätzt.
+        </p>
+      ) : (
+        <div className="scenario-cards">
+          <div className="scenario-card">
+            <span>Unterer Wert aus Vorprojekten</span>
+            <strong>{formatCurrency(totals.lower)}</strong>
+          </div>
+          <div className="scenario-card">
+            <span>Median aus Vorprojekten</span>
+            <strong>{formatCurrency(totals.optimal)}</strong>
+          </div>
+          <div className="scenario-card">
+            <span>Oberer Wert aus Vorprojekten</span>
+            <strong>{formatCurrency(totals.upper)}</strong>
+          </div>
+        </div>
+      )}
+      <p className="field-hint" style={{ marginTop: 10 }}>
+        Teilsumme über {coverage.matched_items} Positionen aus {coverage.source_projects}{" "}
+        {coverage.source_projects === 1 ? "Vorprojekt" : "Vorprojekten"} ({coverage.pool_size} geprüfte
+        Einbaupreise im Katalog). Verkaufspreise enthalten bereits Gemeinkosten, Risiko und Gewinn: keine weitere
+        Marge, keine Hochrechnung (Preisstand unbekannt), Prüfstatus „ready“ – nicht freigegeben. Kein Ersatz für die
+        Angebotskalkulation.
+      </p>
+      {excluded.length > 0 && (
+        <p className="partial-notice" style={{ marginTop: 8 }}>
+          Ausgeschlossen:{" "}
+          {excluded
+            .map((source) => `${source.source_id} – ${source.reason} (${formatDecimal(String(source.share * 100), 0)} % der Texte)`)
+            .join("; ")}
+          . Die Preise desselben Projekts werden nicht als Vergleich verwendet.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function TitleTable({ titles }: { titles: TitleTotal[] }) {
   return (
     <details className="document-remarks" open>
@@ -620,6 +676,10 @@ export function PricingPanel({
               </div>
             </div>
 
+            <p className="field-hint" style={{ margin: "4px 0 0" }}>
+              Angebotskalkulation aus Kostenansätzen (Material, Lohn, Gerät) mit Ihren Zuschlägen.
+            </p>
+
             <div className="coverage-grid">
               <div className="metric">
                 <span>Aktive Positionen</span>
@@ -654,6 +714,8 @@ export function PricingPanel({
               {estimate.assumptions.base_date ? ` · Basisdatum ${estimate.assumptions.base_date}` : ""}
             </p>
 
+            {estimate.benchmark_coverage && <BenchmarkBlock estimate={estimate} />}
+
             {estimate.material_groups && estimate.material_groups.length > 0 && (
               <MaterialGroupTable groups={estimate.material_groups} />
             )}
@@ -685,6 +747,7 @@ export function PricingPanel({
                     <th>Status</th>
                     <th className="number-cell">EP Median</th>
                     <th className="number-cell">GP Median</th>
+                    <th className="number-cell">Vergleich EP</th>
                     <th>
                       <span className="visually-hidden">Details</span>
                     </th>
@@ -705,6 +768,7 @@ export function PricingPanel({
                         </td>
                         <td className="number-cell">{formatCurrency(item.bid_unit_price?.optimal ?? null)}</td>
                         <td className="number-cell">{formatCurrency(item.bid_total?.optimal ?? null)}</td>
+                        <td className="number-cell">{formatCurrency(item.installed_benchmark?.optimal ?? null)}</td>
                         <td>
                           <button
                             type="button"
@@ -719,7 +783,7 @@ export function PricingPanel({
                       </tr>
                       {openItem === item.item_id && (
                         <tr>
-                          <td colSpan={7}>
+                          <td colSpan={8}>
                             <ItemDetails
                               item={item}
                               recipe={recipes.find((recipe) => recipe.item_id === item.item_id) ?? null}

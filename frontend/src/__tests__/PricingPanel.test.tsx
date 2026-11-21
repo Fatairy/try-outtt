@@ -241,3 +241,22 @@ describe("PricingPanel cost recipes", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Zahl mit Komma");
   });
 });
+
+describe("PricingPanel comparison prices", () => {
+  it("shows comparison prices separately and explains excluded same-project sources", async () => {
+    const estimate = syntheticEstimate({
+      benchmark_totals: { lower: "100", optimal: "125", upper: "150" },
+      benchmark_coverage: { matched_items: 1, active_items: 3, source_projects: 2, pool_size: 381, total_kind: "partial_subtotal" },
+      excluded_sources: [{ source_id: "SYN-PROJ", reason: "Gleiches Projekt", share: 0.66 }],
+    });
+    render(<PricingPanel projectId="synthetic-project" create={vi.fn().mockResolvedValue(estimate)} load={vi.fn()} />);
+    await fillAndCalculate({ risk: "5", margin: "10" });
+    expect(await screen.findByText("Vergleichspreise aus Vorprojekten (Einbaupreise, netto)")).toBeInTheDocument();
+    expect(screen.getByText("1 von 3 Positionen")).toBeInTheDocument();
+    expect(screen.getByText("Median aus Vorprojekten").parentElement).toHaveTextContent("125,00 €");
+    expect(screen.getByText(/keine weitere\s+Marge/)).toBeInTheDocument();
+    expect(screen.getByText(/SYN-PROJ – Gleiches Projekt \(66 % der Texte\)/)).toBeInTheDocument();
+    // The bid result stays separate.
+    expect(screen.getByText("Empfohlener Preis auf Medianbasis").parentElement).toHaveTextContent("1.951,90 €");
+  });
+});
