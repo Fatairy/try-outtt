@@ -3,7 +3,7 @@ export const meta = {
   description: 'Plan, build, test, review, then commit and push one milestone of the BoQ assistant',
   whenToUse: 'Run one CLAUDE.md work-order step at a time. args: {milestone: 1-7, approved?: bool, feedback?: string, env?: string, branch?: string, autoApprove?: bool, goal?: string, slug?: string, title?: string}',
   phases: [
-    { title: 'Plan', detail: 'planner (opus, medium): superpowers writing-plans + brainstorming; reads docs, Challenge_A_Requirements_Condensed_EN.md, DatasetReadme.md and the code', model: 'opus' },
+    { title: 'Plan', detail: 'planner (opus, medium): superpowers writing-plans + brainstorming; reads docs, Challenge_A_Requirements_EN.md, DatasetReadme.md and the code', model: 'opus' },
     { title: 'Build', detail: 'developer (sonnet, xhigh first pass, high on fixes): superpowers TDD + executing-plans; fixes use receiving-code-review + systematic-debugging', model: 'sonnet' },
     { title: 'Verify', detail: 'tester (sonnet, medium; verification-before-completion) and reviewer (opus, medium; requesting-code-review) run in parallel' },
     { title: 'Release', detail: 'commit and push (haiku, low): finishing-a-development-branch', model: 'haiku' },
@@ -44,9 +44,9 @@ const tokens = () => ({ ...TOK, total: TOK.plan + TOK.build + TOK.verify + TOK.r
 const tokLine = () => { const t = tokens(); return `output tokens: plan ${t.plan}, build ${t.build}, verify ${t.verify}, release ${t.release}, total ${t.total}` }
 
 // ---------- Source requirements (replaces the .pages package) ----------
-const REQ_DOC = 'Challenge_A_Requirements_Condensed_EN.md'
+const REQ_DOC = 'Challenge_A_Requirements_EN.md'
 const REQUIREMENTS = `SOURCE REQUIREMENTS: ${REQ_DOC} (repo root) is the original challenge text in Markdown. Navigate it by heading; read only the sections this milestone needs:
-- "Scope and approach": operating modes (unpriced X83 vs priced X84) and the seven implementation decisions (rules first, LLM for text, evidence per finding, GAEB XML -> Excel -> PDF, end-to-end first, actionable output).
+- "Starting point" and "Approach": operating modes (unpriced X83 vs priced X84) and the seven implementation decisions (rules first, LLM for text, evidence per finding, GAEB XML -> Excel -> PDF, end-to-end first, actionable output).
 - "Functional requirements": tables F1.1-F5.4 with Must/Should/Could rank. NOTE: its headings "Milestone 1..5" group REQUIREMENTS; they are NOT the work-order milestones of this workflow (those are CLAUDE.md "Order of work" 1-7). Map by F-ID, never by heading number.
 - "Check catalogue": R01-R10, L01-L06, N01-N08 definitions, and "Structure of a finding".
 - "Architecture and technology": six-step pipeline, building blocks, data model (six tables), LLM usage, and "GAEB" (namespace-independent; BoQCtgy, Item, Qty, QU, UP, IT must be verified against sample files).

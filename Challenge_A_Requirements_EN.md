@@ -1,24 +1,40 @@
 # Challenge A: Requirements and approach for the BoQ analysis assistant
 
-## Scope and approach
+## Starting point
 
-**Goal:** Demo an estimator-facing BoQ (German *Leistungsverzeichnis*, LV) upload, evidence-linked findings and risk report. Error detection comes first: **Milestones 1–3 must work**, Milestone 4 is optional, and a basic Milestone 5 suffices. A *Nachtrag* is a change order/claim for additional payment. Event duration, team size and judging criteria remain unknown (see open questions).
+The judges see a demo with an upload function and a risk report, plus a pitch from an estimator's point of view. The challenge explicitly names error detection as the first priority. That sets the weighting: Milestones 1 to 3 must work completely and reliably, Milestone 4 is optional, and a simple version of Milestone 5 is enough.
 
-**Operating modes:** Unpriced client BoQ (e.g., GAEB X83): check text, quantities, units, completeness and contractual risks. Priced contractor estimate (e.g., X84): additionally check arithmetic, price outliers, ABC distribution and what-if scenarios.
+Two terms are kept from the German original: an LV (Leistungsverzeichnis) is a bill of quantities (BoQ), and a Nachtrag is a change order, meaning a claim for additional payment.
 
-**Seven implementation decisions (and why):**
+Two operating modes need to be distinguished because they allow different checks:
 
-1. **Rules first:** Code handles objective checks (arithmetic, quantities, units, item numbers, totals) quickly and deterministically; the model must not calculate.
-2. **LLM for text judgment:** Analyze ambiguities, contradictions, omitted work and change-order potential that fixed rules miss.
-3. **Evidence for every finding:** Show item number, exact quote, check, reasoning and recommended action to enable rapid verification.
-4. **GAEB DA XML → Excel → PDF:** Prioritize the preferred structured GAEB format; PDF import is slower and more error-prone.
-5. **Own annotated demo BoQ:** Known injected errors make detection measurable and demos repeatable despite uncertain supplied data.
-6. **End-to-end first:** By roughly the first third, upload → findings → report must run, even with narrow scope; add features only to this working flow.
-7. **Actionable output, not chat:** Sort findings by financial significance; produce bidder questions, notices of concern, risk markups and the required report.
+* Unpriced BoQ from the client (e.g. GAEB X83): the tool checks texts, quantities, units, completeness and contract risks.
+
+* Priced BoQ, meaning the contractor's own estimate (e.g. GAEB X84): in addition, arithmetic checks, price outliers, ABC analysis and what-if scenarios.
+
+The challenge description says nothing about duration, team size or judging criteria. These points are listed as open questions in the last section.
+
+## Approach
+
+Seven basic decisions shape the implementation. Each one comes with its reason, so it does not have to be renegotiated within the team or with Claude Code.
+
+1. Rules before language model. Arithmetic errors, missing quantities, units, duplicate item numbers and deviating totals are checked by program code. Reason: these checks have a clear yes-or-no answer, run in seconds and return the same result on every run. A language model can miscalculate, code cannot.
+
+2. Language model only for judging text. Unclear wording, contradictions, missing work items and change-order potential cannot be captured in fixed rules. This is where the model is the right tool.
+
+3. No finding without evidence. Every finding names the item number, the literal text passage, the check, the reasoning and the recommended action. Reason: an estimator only accepts what he can verify himself within seconds. A finding without a source creates checking effort instead of saving it.
+
+4. Formats in the order GAEB DA XML, Excel, PDF. Reason: the challenge prefers GAEB. XML is already structured and can be read in within a few hours. PDF is the format with the highest effort and the highest error rate on import.
+
+5. Own demo BoQ with built-in errors. Reason: type and quality of the data provided are unknown in advance. A BoQ with documented errors makes the hit rate measurable and the demo repeatable.
+
+6. End-to-end slice first. After the first third of the time, the chain upload, finding, report runs once completely, even if narrow. Reason: every further feature is then added to a working state. The risk of ending up without a presentable application disappears.
+
+7. The result is a work list, not a chat. Findings are sorted by financial weight and lead to a list of bidder questions and a risk report. Reason: the required result format is a risk report. During the bidding phase, bidder questions, notices of concern and risk markups are the actions that follow from checking a BoQ.
 
 ## Functional requirements
 
-**Must** defines the minimum credible demo; **Should/Could** are optional.
+The requirements follow the five milestones of the challenge. Must requirements form the scope without which the demo does not hold up.
 
 ### Milestone 1: Import and structure
 
@@ -75,7 +91,7 @@ Milestone 5 requires prices. For an unpriced BoQ, the scenario calculates with r
 
 ## Check catalogue
 
-24 checks in three groups; fixed IDs link findings, tests and reports.
+The check catalogue is the technical core of the application and holds 24 checks in three groups. Each check has a fixed ID so that findings, tests and the report can refer to it.
 
 ### Formal checks by rule set
 
@@ -118,7 +134,7 @@ Milestone 5 requires prices. For an unpriced BoQ, the scenario calculates with r
 
 ### Structure of a finding
 
-All findings use the same fields:
+Every finding has the same fields, whether it comes from a rule or from the language model:
 
 * ID of the check and source (rule or language model)
 
@@ -142,7 +158,7 @@ The chains of work for L05 and the keyword lists for R06 and N01 are kept as con
 
 ## Architecture and technology
 
-Six-step pipeline; all imports share one data model after step 2:
+The application is a web app with a processing chain of six steps. After step 2 all formats end up in the same data model, so checks and user interface are built only once.
 
 1. Upload and format detection
 
@@ -169,7 +185,7 @@ Six-step pipeline; all imports share one data model after step 2:
 
 ### Data model
 
-Six tables: project, BoQ node (lot/title/subtitle), item, finding, price reference, scenario. Store each item’s source location for traceability.
+Six tables are enough: project, BoQ node (lot, title, subtitle), item, finding, price reference and scenario. The item also holds the reference to its location in the source file, so every finding can be traced back.
 
 ### Use of the language model
 
@@ -189,7 +205,7 @@ GAEB DA XML exists in several versions with different namespaces. The parser the
 
 ## Non-functional requirements
 
-Demo reliability and estimator trust:
+These requirements decide whether the application runs through in front of an audience and whether an estimator trusts it.
 
 | Topic | Requirement |
 | :---- | :---- |
@@ -203,11 +219,11 @@ Demo reliability and estimator trust:
 | Start-up | Start with one command; instructions in the repository |
 | Tests | Automated tests for the parser and every rule; evaluation of the hit rate against the demo BoQ |
 
-BoQ data is under NDA and technical protection measures; disclose external transmission.
+The requirement on data leaving the system follows from the note in the challenge that the data is provided under NDA and with technical protection measures.
 
 ## Test data and acceptance
 
-Use a demo BoQ with known errors in all three formats:
+Development is based on an own demo BoQ with known errors. It exists in three formats so that every import path can be tested.
 
 * Demo BoQ with around 150 items from a trade with clear chains of work, such as earthworks and sewer construction or structural work
 
@@ -217,7 +233,7 @@ Use a demo BoQ with known errors in all three formats:
 
 * A load BoQ with at least 2,000 items for measuring runtime
 
-After each work package and in the pitch, report found, missed and false findings against the solution file.
+The solution file allows three measures: errors found, errors missed and findings reported wrongly. These figures are printed after every work package and named in the pitch.
 
 ### Acceptance criteria
 
@@ -239,7 +255,7 @@ After each work package and in the pitch, report found, missed and false finding
 
 ## Briefing for Claude Code
 
-Claude Code needs a prioritized goal, fixed rules, measurable acceptance criteria and ground-truth data.
+Claude Code needs four things: a goal with an order of priority, fixed rules, verifiable acceptance criteria and test data it can measure itself against. If one of them is missing, the result is code that looks good but fails on real files.
 
 ### How to use it
 
@@ -335,13 +351,20 @@ none), confidence
 \- Second run of the same BoQ completely from the cache  
 \- Risk report exportable as PDF and Excel
 
-### Why these constraints matter
+### Why these instructions
 
-Ordered, tested packages avoid partially implemented features; banning placeholders prevents fabricated demo results. Ground truth makes performance measurable; literal-quote validation guards against invented LLM findings; schema verification handles GAEB version/vendor differences; browser trial runs catch integration faults that unit tests miss.
+| Instruction | Reason |
+| :---- | :---- |
+| Binding order of work | Without an order of priority an agent works in breadth. Then seven features are half finished and none can be presented. |
+| Ban on placeholder data | Under time pressure, user interfaces with sample values appear that look like results. In a presentation with an unknown file this becomes visible. |
+| Solution file with hit rate | The agent can only check its work against a measurable target. “Detect errors” is not measurable, “20 of 25” is. |
+| Quote check | It is the only automatic control against invented findings from the language model. |
+| Verify element names against files | GAEB files differ by version and by the software that produced them. Assumptions from memory lead to parsers that find nothing in the real file. |
+| Trial run before completion message | Green tests prove individual functions, not the flow in the browser. |
 
 ## Order of work during the hackathon
 
-Allocate time proportionally (duration unknown); reserve the final 15% for pitch and testing, not new features.
+Time is given in shares because the duration of the event is not known. The last 15 % are reserved for presentation and pitch and are not used for new features.
 
 | Share of time | Work | Result at the end of the phase |
 | :---- | :---- | :---- |
@@ -352,7 +375,7 @@ Allocate time proportionally (duration unknown); reserve the final 15% for pitch
 | 75 to 85 % | Price and quantity scenario; price reference only if data is available | Milestone 5 in a simple form |
 | 85 to 100 % | Feature freeze, trial runs, filling the cache, recording of the presentation, pitch | Presentation played through three times without errors |
 
-Feature freeze protects tested functionality from last-minute regressions.
+The feature freeze has a practical reason: changes shortly before the presentation can no longer be tested completely. An error in this phase also endangers the parts that already work.
 
 ### Preparation before the event
 
@@ -360,7 +383,7 @@ As far as the rules allow, four things are prepared in advance: demo BoQ with so
 
 ## Demo and pitch
 
-Pitch the estimator’s bidding workflow, not a feature list:
+The pitch answers the question asked in the challenge: how does the prototype change the bidding process from an estimator's point of view? The presentation therefore follows a workflow and not the list of features.
 
 1. Initial situation: a BoQ with several thousand items arrives, the bid deadline is running.
 
@@ -382,11 +405,11 @@ Three points belong in the pitch because a jury with construction expertise will
 
 * It is disclosed which data leaves the company. For tender documents this is a precondition for use in a company.
 
-Fallback: demo recording and prefilled cache remove network/model-latency dependence.
+As a fallback, a recording of the presentation and a filled cache are ready. The presentation then depends neither on the network nor on the response time of the language model.
 
 ## To clarify before the start
 
-Clarify six scope/technology questions before coding:
+Six questions are open in the challenge description. The answers change scope or technology and should be available before the first line of code.
 
 | Question | Effect |
 | :---- | :---- |
@@ -397,4 +420,87 @@ Clarify six scope/technology questions before coding:
 | Which trades do the sample BoQs come from? | Decides which chains of work and keyword lists have to be prepared |
 | Is preparation before the event allowed, and which model access is provided? | Decides whether demo BoQ and project skeleton may be created in advance |
 
-**Critical:** NDA restrictions on transmitting BoQ content may require a local model or anonymization; all LLM content checks depend on this.
+The question on data transmission has the greatest consequences. According to the description the data is under NDA, and the entire content check depends on the language model.
+
+\# BoQ analysis assistant (Construction Hackathon, Challenge A)  
+   
+\#\# Goal  
+Web app that imports German bills of quantities (Leistungsverzeichnis,  
+LV), checks them for errors, risks and change-order potential (Nachtrag)  
+and outputs a risk report. The user is an estimator (Kalkulator) in a  
+construction company preparing a bid.  
+Benchmark: at the end the application runs without errors in front of  
+an audience.  
+   
+\#\# Documents  
+\- docs/requirements.md      requirements F1.1 to F5.4  
+\- docs/check\_catalogue.md   checks R01-R10, L01-L06, N01-N08  
+\- data/demo\_lv.\*            demo BoQ as GAEB XML, Excel, PDF  
+\- data/ground\_truth.json    built-in errors with item number and check ID  
+\- data/load\_lv.xml          BoQ with 2,000+ items for runtime measurement  
+   
+\#\# Order of work (binding)  
+1\. End-to-end slice: upload GAEB XML \-\> data model \-\> rules R01-R04  
+   \-\> list of findings in the browser  
+2\. Rules R01-R10 complete, with tests against the demo BoQ  
+3\. Excel import with column mapping  
+4\. Checks L01-L06 and N01-N08 by language model: title by title,  
+   in parallel, with cache  
+5\. Risk score, aggregation, risk report (PDF, Excel), bidder questions  
+6\. What-if scenarios  
+7\. PDF import, price reference  
+No step starts before the previous one runs and is tested.  
+   
+\#\# Technology  
+\- Backend: Python, FastAPI, SQLite, lxml, openpyxl, pdfplumber, Pydantic  
+\- Frontend: React, TypeScript, Vite  
+\- Start with one command (make dev), instructions in README.md  
+\- Keys only via .env, never in code or in the repository  
+   
+\#\# Fixed rules  
+\- No hard-coded sample findings and no placeholder data in the user  
+  interface. Only what comes from the uploaded file is displayed.  
+\- Calculation happens in code only. The language model delivers no  
+  totals, shares or prices.  
+\- Answers of the language model are JSON following a Pydantic schema.  
+  Invalid answer: one retry, then discard and log.  
+\- Every finding from the language model contains a literal quote. If the  
+  quote cannot be found in the original text, the finding is discarded.  
+\- Every rule is its own function with an ID, entered in a registry, with  
+  one test for a hit and one for a non-hit.  
+\- GAEB parser independent of the namespace. Verify element names against  
+  the files in data/, do not assume them from memory.  
+\- Faulty files lead to an understandable message, not to a crash.  
+  Partial results stay visible.  
+\- No BoQ content in logs. Cache and uploads are listed in .gitignore.  
+\- User interface and report in German, numbers in the format 1.234,56,  
+  amounts in euros. The BoQ texts are German; prompts must handle that.  
+\- German terms used in the UI: Ordnungszahl (OZ, item number), Kurztext  
+  (short text), Langtext (long text), Einheitspreis (EP, unit price),  
+  Gesamtpreis (GP, total price), Los (lot), Titel (title), Vorbemerkung  
+  (preliminary remark), Bedarfsposition (contingency item),  
+  Wahlposition (alternative item).  
+\- If something is unclear on the construction side, ask instead of  
+  assuming.  
+   
+\#\# Finding schema  
+check\_id, source (rule\|model), category (error\|risk\|change\_order),  
+severity (high\|medium\|low), item\_numbers, quote, reasoning, value\_share,  
+action (bidder\_question\|notice\_of\_concern\|risk\_markup\|change\_order\_note\|  
+none), confidence  
+   
+\#\# Way of working  
+\- Present a short plan before every work package and wait for approval.  
+\- After every work package: run the tests, start the application, play  
+  through the flow from upload to list of findings yourself, then commit.  
+\- Done means: tests green and application checked in a trial run.  
+\- After every package print the hit rate against ground\_truth.json:  
+  found, missed, reported wrongly.  
+\- Build nothing that is not in docs/requirements.md.  
+   
+\#\# Acceptance  
+\- At least 20 of 25 errors from ground\_truth.json found  
+\- Load BoQ: rule findings under 5 seconds, full analysis under 3 minutes  
+\- Second run of the same BoQ completely from the cache  
+\- Risk report exportable as PDF and Excel
+

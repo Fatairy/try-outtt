@@ -1,7 +1,7 @@
 # Claude handover (read this first)
 
 Fast entry point for any teammate's Claude session. Read order: `CLAUDE.md` -> this file -> [plan.md](plan.md) -> [adr/](adr/) -> [CHANGELOG.md](CHANGELOG.md). Keep it short; details live in the linked files.
-Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requirements_Condensed_EN.md`.
+Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requirements_EN.md`.
 
 ## Current state
 
