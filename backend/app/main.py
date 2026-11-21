@@ -146,3 +146,11 @@ async def delete_project(project_id: str) -> Response:
 # Mounted last so the existing upload/findings routes and response shapes stay unchanged.
 project_details.setup(app)
 pricing_router.setup(app)
+
+
+@app.on_event("startup")
+def _fill_price_catalogue() -> None:
+    # Imports the tracked, user-authorised price inputs into the catalogue (idempotent, offline).
+    from .pricing.bootstrap import ensure_catalogue
+
+    ensure_catalogue()

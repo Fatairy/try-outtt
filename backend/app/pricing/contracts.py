@@ -237,6 +237,8 @@ class EstimateItem(BaseModel):
     bid_total: Scenario | None = None
     supplier_count: int = 0
     observation_count: int = 0
+    #: Distinct earlier projects behind installed_benchmark (comparison prices, not the bid).
+    benchmark_projects: int = 0
     evidence: list[Evidence] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
     missing: list[str] = Field(default_factory=list)
@@ -273,6 +275,22 @@ class MaterialGroup(BaseModel):
     date_treatment: str | None
 
 
+class BenchmarkCoverage(BaseModel):
+    """Comparison prices from earlier projects (installed selling rates), separate from the bid."""
+
+    matched_items: int
+    active_items: int
+    source_projects: int
+    pool_size: int
+    total_kind: Literal["complete_total", "partial_subtotal"]
+
+
+class ExcludedSource(BaseModel):
+    source_id: str
+    reason: str
+    share: float
+
+
 class EstimateAssumptions(EstimateRequest):
     model_config = ConfigDict(extra="forbid")
 
@@ -291,3 +309,7 @@ class Estimate(BaseModel):
     items: list[EstimateItem]
     titles: list[TitleTotal] = Field(default_factory=list)
     material_groups: list[MaterialGroup] = Field(default_factory=list)
+    #: Sum of quantity x comparison price over the matched items (no margin, not escalated).
+    benchmark_totals: Scenario = Field(default_factory=Scenario)
+    benchmark_coverage: BenchmarkCoverage | None = None
+    excluded_sources: list[ExcludedSource] = Field(default_factory=list)

@@ -22,8 +22,10 @@ from .contracts import (
     Catalogue,
     CostBasis,
     CostRecipe,
+    BenchmarkCoverage,
     Coverage,
     Estimate,
+    ExcludedSource,
     EstimateAssumptions,
     EstimateItem,
     EstimateRequest,
@@ -34,6 +36,7 @@ from .contracts import (
     Scenario,
     TitleTotal,
 )
+from .benchmark import BenchmarkMatch, BenchmarkResult
 from .matching import Selection, select_observations
 
 ENGINE_VERSION = "engine-1"
@@ -114,6 +117,7 @@ def calculate_estimate(
     recipes: dict[str, CostRecipe],
     catalogue: Catalogue,
     request: EstimateRequest,
+    benchmarks: "BenchmarkResult | None" = None,
 ) -> Estimate:
     factor = future_factor(request.annual_escalation, request.future_years)
     estimate_items: list[EstimateItem] = []
@@ -137,9 +141,16 @@ def calculate_estimate(
             record.assumptions.append("Nicht im LV-Gesamtbetrag (Bedarfs-/Wahlposition)")
             excluded += 1
             continue
+        match = benchmarks.matches.get(item.id) if benchmarks else None
+        if match is not None:
+            _attach_benchmark(record, match)
         recipe = recipes.get(item.id)
         if recipe is None:
-            record.missing.append("Kein Kostenansatz hinterlegt")
+            if match is not None:
+                record.status = ItemStatus.BENCHMARK_ONLY
+                record.missing.append("Kostenbasis für Angebotskalkulation fehlt (nur Vergleichspreis)")
+            else:
+                record.missing.append("Kein Kostenansatz und kein vergleichbarer Preis aus Vorprojekten")
             continue
         try:
             outcome = _price_item(item, recipe, record, catalogue, request, factor, groups)
@@ -165,6 +176,7 @@ def calculate_estimate(
         else Scenario()
     )
 
+    benchmark_totals, benchmark_coverage = _benchmark_summary(items, estimate_items, benchmarks, active)
     titles = _title_totals(items, nodes, priced_gp, {r.item_id: r for r in estimate_items})
     material_groups = [_material_group(key, selection, unit) for (key, unit), selection in groups.items()]
 
@@ -189,6 +201,12 @@ def calculate_estimate(
         items=estimate_items,
         titles=titles,
         material_groups=material_groups,
+        benchmark_totals=benchmark_totals,
+        benchmark_coverage=benchmark_coverage,
+        excluded_sources=[
+            ExcludedSource(source_id=source_id, reason=reason, share=share)
+            for source_id, reason, share in (benchmarks.excluded_sources if benchmarks else [])
+        ],
     )
 
 
@@ -304,6 +322,65 @@ def _price_item(
     # Any fixed input makes the item a fixed-assumption item (conservative; plan section 5.1).
     kind = "range" if has_range and not has_fixed else "fixed"
     return gps, dates, kind  # type: ignore[return-value]
+
+
+def _attach_benchmark(record: EstimateItem, match: BenchmarkMatch) -> None:
+    stats = price_statistics(row.price for row in match.rows)
+    record.installed_benchmark = _scenario(stats)
+    record.benchmark_projects = match.projects
+    for row, similarity in list(zip(match.rows, match.similarities))[:5]:
+        record.evidence.append(
+            Evidence(
+                observation_id=row.observation_id,
+                supplier=f"Vorprojekt {row.source_id}",
+                source_url=None,
+                locator=row.locator,
+                cost_basis=CostBasis.INSTALLED_SELLING_RATE,
+                specification=row.text,
+                price=row.price,
+                unit=row.unit,
+                effective_date=None,
+                retrieval_date=None,
+                region=None,
+                delivery_basis=None,
+                date_treatment=f"Preisstand unbekannt, nicht hochgerechnet · Ähnlichkeit {similarity:.2f}",
+            )
+        )
+    level = "ein Vorprojekt" if match.projects == 1 else f"{match.projects} Vorprojekte"
+    record.assumptions.append(
+        f"Vergleichspreis aus {len(match.rows)} Einbaupreis(en), {level}; Verkaufspreise inkl. Zuschlägen, "
+        "keine weitere Marge, Prüfstatus 'ready' (nicht freigegeben)"
+    )
+
+
+def _benchmark_summary(
+    items: list[Item], records: list[EstimateItem], benchmarks: BenchmarkResult | None, active: int
+) -> tuple[Scenario, BenchmarkCoverage | None]:
+    if benchmarks is None:
+        return Scenario(), None
+    by_id = {record.item_id: record for record in records}
+    sums = [Decimal("0")] * 3
+    counted = 0
+    projects: set[str] = set()
+    for item in items:
+        record = by_id[item.id]
+        match = benchmarks.matches.get(item.id)
+        if match is None or record.installed_benchmark is None or item.quantity is None or item.quantity < 0:
+            continue
+        values = (record.installed_benchmark.lower, record.installed_benchmark.optimal, record.installed_benchmark.upper)
+        for index in range(3):
+            sums[index] += total_price(item.quantity, values[index])  # type: ignore[arg-type]
+        counted += 1
+        projects.update(row.source_id for row in match.rows)
+    totals = Scenario(**dict(zip(SCENARIOS, sums))) if counted else Scenario()
+    coverage = BenchmarkCoverage(
+        matched_items=counted,
+        active_items=active,
+        source_projects=len(projects),
+        pool_size=benchmarks.pool_size,
+        total_kind="complete_total" if active > 0 and counted == active else "partial_subtotal",
+    )
+    return totals, coverage
 
 
 def _title_totals(

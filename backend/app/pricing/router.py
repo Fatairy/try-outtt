@@ -14,12 +14,26 @@ from . import storage
 from ..schemas import BoQNode, Item
 from .contracts import CostRecipe, CostRecipeSet, Estimate, EstimateRequest, PriceObservation
 from .engine import calculate_estimate, input_hash
-from .interim_catalogue import get_catalogue
+from .benchmark import BenchmarkMatch, BenchmarkResult, load_pool, match_items
+from .bootstrap import ensure_catalogue
+from .catalogue import get_catalogue as _sqlite_catalogue
 
 logger = logging.getLogger("boq.pricing")
 router = APIRouter(prefix="/api")
 
 PROJECT_NOT_FOUND = "Projekt nicht gefunden."
+_FILLED: set[str] = set()
+
+
+def get_catalogue():
+    """Person A's SQLite catalogue, filled from the tracked inputs once per database file."""
+    from ..config import get_settings
+
+    path = str(get_settings().database_path)
+    if path not in _FILLED:
+        ensure_catalogue()
+        _FILLED.add(path)
+    return _sqlite_catalogue()
 
 
 def _project(project_id: str):
@@ -83,6 +97,9 @@ def create_estimate(project_id: str, request: EstimateRequest) -> Estimate:
     catalogue = get_catalogue()
     recipes = storage.load_recipes(project_id)
     started = time.perf_counter()
+    get_catalogue()  # make sure the catalogue is filled before matching benchmarks
+    pool, source_texts = load_pool()
+    benchmarks = match_items(result.items, pool, source_texts)
     estimate = calculate_estimate(
         project_id=project_id,
         estimate_id=str(uuid.uuid4()),
@@ -92,6 +109,7 @@ def create_estimate(project_id: str, request: EstimateRequest) -> Estimate:
         recipes=recipes,
         catalogue=catalogue,
         request=request,
+        benchmarks=benchmarks,
     )
     used_keys = {m.material_key for recipe in recipes.values() for m in recipe.materials}
     frozen = {
@@ -106,6 +124,11 @@ def create_estimate(project_id: str, request: EstimateRequest) -> Estimate:
             o.model_dump(mode="json") for o in catalogue.materials() if o.material_key in used_keys
         ],
         "versions": estimate.versions,
+        "benchmarks": {
+            "matches": {item_id: match.to_json() for item_id, match in benchmarks.matches.items()},
+            "excluded_sources": [list(entry) for entry in benchmarks.excluded_sources],
+            "pool_size": benchmarks.pool_size,
+        },
     }
     storage.save_estimate(estimate, input_hash(frozen), frozen)
     logger.info(
@@ -157,6 +180,17 @@ def replay(frozen: dict) -> Estimate:
             [PriceObservation.model_validate(o) for o in frozen["observations"]], frozen["versions"]["catalogue"]
         ),
         request=EstimateRequest.model_validate(frozen["request"]),
+        benchmarks=_frozen_benchmarks(frozen.get("benchmarks")),
+    )
+
+
+def _frozen_benchmarks(data: dict | None) -> BenchmarkResult | None:
+    if data is None:
+        return None
+    return BenchmarkResult(
+        matches={item_id: BenchmarkMatch.from_json(match) for item_id, match in data["matches"].items()},
+        excluded_sources=[(entry[0], entry[1], entry[2]) for entry in data["excluded_sources"]],
+        pool_size=data["pool_size"],
     )
 
 
