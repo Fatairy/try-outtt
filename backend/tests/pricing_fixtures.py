@@ -39,6 +39,7 @@ def synthetic_observation(n: int, price: str, *, supplier: str | None = None, **
         tax_basis="net",
         effective_date=date(2026, 4, 1),
         retrieval_date=date(2026, 11, 21),
+        delivery_basis="ab Werk",
         review_status=ReviewStatus.ACCEPTED,
         fingerprint=f"syn-fp-{n}",
     )
@@ -75,6 +76,7 @@ def synthetic_recipe(item_id: str, **overrides) -> CostRecipe:
         item_id=item_id,
         materials=[RecipeMaterial(material_key=SYNTHETIC_KEY, unit="m3", consumption=Decimal("1"))],
         other_direct_cost=Decimal("40"),
+        included_elsewhere=["labour", "equipment", "transport"],
         author="synthetisch",
     )
     values.update(overrides)
@@ -82,7 +84,7 @@ def synthetic_recipe(item_id: str, **overrides) -> CostRecipe:
 
 
 SYNTHETIC_REQUEST = EstimateRequest(
-    base_period="2026-Q2",
+    base_period=None,
     future_years=2,
     annual_escalation=Decimal("0.03"),
     company_margin=Decimal("0.10"),

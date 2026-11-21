@@ -9,9 +9,28 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Annotated, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+
+
+def _bounded(value: Decimal) -> Decimal:
+    """Finite, non-negative, at most 12 integer digits and 8 decimal places (after normalising)."""
+    if not value.is_finite():
+        raise ValueError("Bitte eine endliche Zahl angeben.")
+    if value < 0:
+        raise ValueError("Werte dürfen nicht negativ sein.")
+    normal = value.normalize()
+    exponent = normal.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -8:
+        raise ValueError("Höchstens 8 Nachkommastellen.")
+    if value >= Decimal("1e12"):
+        raise ValueError("Der Wert ist zu groß.")
+    return value
+
+
+BoundedDecimal = Annotated[Decimal, AfterValidator(_bounded)]
+CostComponent = Literal["labour", "equipment", "transport"]
 
 
 class CostBasis(StrEnum):
@@ -90,23 +109,31 @@ class Catalogue(Protocol):
 
 
 class RecipeMaterial(BaseModel):
-    material_key: str
-    unit: str
-    consumption: Decimal = Field(ge=0, description="Material units per BoQ unit (not the BoQ quantity)")
-    waste: Decimal = Field(default=Decimal("0"), ge=0, le=1)
-    #: A reviewer confirmed a single observation as a fixed assumption (Einzelwert).
+    model_config = ConfigDict(extra="forbid")
+
+    material_key: str = Field(min_length=1, max_length=300)
+    unit: str = Field(min_length=1, max_length=20)
+    consumption: BoundedDecimal = Field(description="Material units per BoQ unit (not the BoQ quantity)")
+    waste: BoundedDecimal = Field(default=Decimal("0"), le=1)
+    #: A reviewer confirmed a single-supplier price as a fixed assumption (Einzelwert).
     confirm_point_price: bool = False
+    #: A reviewer checked unknown/declared delivery basis and region of the observations.
+    confirm_terms: bool = False
 
 
 class CostRecipe(BaseModel):
     """Reviewed or manual cost recipe for one BoQ item. Costs are per BoQ unit at the target date."""
 
-    item_id: str
-    materials: list[RecipeMaterial] = Field(default_factory=list)
-    labour: Decimal | None = Field(default=None, ge=0)
-    equipment: Decimal | None = Field(default=None, ge=0)
-    transport: Decimal | None = Field(default=None, ge=0)
-    other_direct_cost: Decimal | None = Field(default=None, ge=0)
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str = Field(min_length=1, max_length=200)
+    materials: list[RecipeMaterial] = Field(default_factory=list, max_length=20)
+    labour: BoundedDecimal | None = None
+    equipment: BoundedDecimal | None = None
+    transport: BoundedDecimal | None = None
+    other_direct_cost: BoundedDecimal | None = None
+    #: Components the reviewer confirmed as already contained in the other figures (not as zero).
+    included_elsewhere: list[CostComponent] = Field(default_factory=list, max_length=3)
     author: str | None = Field(default=None, max_length=120)
     note: str | None = Field(default=None, max_length=500)
 
@@ -115,6 +142,9 @@ class CostRecipe(BaseModel):
         direct = (self.labour, self.equipment, self.transport, self.other_direct_cost)
         if not self.materials and all(value is None for value in direct):
             raise ValueError("Ein Kostenansatz braucht mindestens ein Material oder eine direkte Kostenangabe.")
+        keys = [material.material_key for material in self.materials]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Jedes Material darf je Kostenansatz nur einmal vorkommen.")
         return self
 
 
@@ -130,8 +160,9 @@ _MAX_RATE = Decimal("10")
 class EstimateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    #: Not supported until a reviewed index snapshot exists; must be null (see _ranges).
     base_period: str | None = Field(default=None, max_length=20)
-    future_years: int = Field(ge=0, le=50)
+    future_years: StrictInt = Field(ge=0, le=50)
     annual_escalation: Decimal = Field(default=Decimal("0"))
     company_margin: Decimal
     risk_allowance: Decimal
@@ -146,12 +177,19 @@ class EstimateRequest(BaseModel):
     def _finite(cls, value: Decimal) -> Decimal:
         if not value.is_finite():
             raise ValueError("Bitte eine endliche Zahl angeben.")
-        if abs(value.as_tuple().exponent) > 8:  # type: ignore[arg-type]
-            raise ValueError("Zu viele Nachkommastellen.")
+        exponent = value.normalize().as_tuple().exponent
+        if isinstance(exponent, int) and exponent < -8:
+            raise ValueError("Höchstens 8 Nachkommastellen.")
+        if abs(value) > Decimal("1000"):
+            raise ValueError("Der Prozentwert ist zu groß.")
         return value
 
     @model_validator(mode="after")
     def _ranges(self) -> "EstimateRequest":
+        if self.base_period is not None:
+            raise ValueError(
+                "Eine Basisperiode kann noch nicht gewählt werden: es ist kein geprüfter Preisindex hinterlegt."
+            )
         if not (Decimal("0") <= self.company_margin < Decimal("1")):
             raise ValueError("Die Gewinnmarge muss mindestens 0 % und unter 100 % liegen.")
         if self.risk_allowance < 0 or self.risk_allowance > _MAX_RATE:

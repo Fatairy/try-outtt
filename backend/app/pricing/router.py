@@ -11,7 +11,8 @@ from pydantic import BaseModel
 
 from .. import service
 from . import storage
-from .contracts import CostRecipe, CostRecipeSet, Estimate, EstimateRequest
+from ..schemas import BoQNode, Item
+from .contracts import CostRecipe, CostRecipeSet, Estimate, EstimateRequest, PriceObservation
 from .engine import calculate_estimate, input_hash
 from .interim_catalogue import get_catalogue
 
@@ -53,7 +54,7 @@ def list_materials() -> list[MaterialOption]:
             source_url=o.source_url,
             locator=o.locator,
         )
-        for o in get_catalogue().materials()
+        for o in get_catalogue().reviewed_materials()
     ]
 
 
@@ -96,10 +97,11 @@ def create_estimate(project_id: str, request: EstimateRequest) -> Estimate:
     frozen = {
         "request": request.model_dump(mode="json"),
         "recipes": [recipe.model_dump(mode="json") for recipe in recipes.values()],
-        "items": [
-            {"id": i.id, "quantity": str(i.quantity) if i.quantity is not None else None, "in_total": i.in_total}
-            for i in result.items
-        ],
+        "project_id": project_id,
+        "estimate_id": estimate.estimate_id,
+        "created_at": estimate.created_at,
+        "items": [item.model_dump(mode="json") for item in result.items],
+        "nodes": [node.model_dump(mode="json") for node in result.nodes],
         "observations": [
             o.model_dump(mode="json") for o in catalogue.materials() if o.material_key in used_keys
         ],
@@ -123,6 +125,39 @@ def get_estimate(project_id: str, estimate_id: str) -> Estimate:
     if estimate is None:
         raise HTTPException(status_code=404, detail="Kalkulation nicht gefunden.")
     return estimate
+
+
+class FrozenCatalogue:
+    """Catalogue rebuilt from an estimate's frozen observations (replay without the live catalogue)."""
+
+    def __init__(self, observations: list[PriceObservation], version: str):
+        self.observations = observations
+        self.version = version
+
+    def list_candidates(self, material_key: str, normalized_unit: str, region: str | None) -> list[PriceObservation]:
+        return [o for o in self.observations if o.material_key == material_key]
+
+    def get_index(self, series_id: str, period: str):
+        return None
+
+    def catalogue_version(self) -> str:
+        return self.version
+
+
+def replay(frozen: dict) -> Estimate:
+    """Recalculates an estimate exclusively from its frozen inputs."""
+    return calculate_estimate(
+        project_id=frozen["project_id"],
+        estimate_id=frozen["estimate_id"],
+        created_at=frozen["created_at"],
+        items=[Item.model_validate(item) for item in frozen["items"]],
+        nodes=[BoQNode.model_validate(node) for node in frozen["nodes"]],
+        recipes={r["item_id"]: CostRecipe.model_validate(r) for r in frozen["recipes"]},
+        catalogue=FrozenCatalogue(
+            [PriceObservation.model_validate(o) for o in frozen["observations"]], frozen["versions"]["catalogue"]
+        ),
+        request=EstimateRequest.model_validate(frozen["request"]),
+    )
 
 
 def setup(app: FastAPI) -> None:

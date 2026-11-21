@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from statistics import median
 from typing import Iterable
 
@@ -118,7 +118,7 @@ def calculate_estimate(
     factor = future_factor(request.annual_escalation, request.future_years)
     estimate_items: list[EstimateItem] = []
     priced_gp: dict[str, tuple[Decimal, Decimal, Decimal]] = {}
-    groups: dict[str, tuple[Selection, str]] = {}
+    groups: dict[tuple[str, str], Selection] = {}
     fixed_items = range_items = excluded = 0
     base_dates: set[str] = set()
 
@@ -141,94 +141,21 @@ def calculate_estimate(
         if recipe is None:
             record.missing.append("Kein Kostenansatz hinterlegt")
             continue
-
-        material_totals = [Decimal("0")] * 3
-        has_range = False
-        problems: list[str] = []
-        for material in recipe.materials:
-            selection = select_observations(
-                catalogue.list_candidates(material.material_key, material.unit, request.region), material, request
-            )
-            groups.setdefault(material.material_key, (selection, material.unit))
-            record.observation_count += len(selection.accepted)
-            record.supplier_count += selection.supplier_count
-            record.evidence.extend(_evidence(o, selection.date_treatment) for o in selection.accepted)
-            for observation_id, reason in selection.excluded:
-                if reason != "Andere Spezifikation":
-                    record.assumptions.append(f"Ausgeschlossen {observation_id}: {reason}")
-            name = selection.accepted[0].specification if selection.accepted else material.material_key
-            if not selection.accepted:
-                problems.append(f"Keine zulässigen Preise für {name}")
-                continue
-            if selection.blocking_reason:
-                problems.append(selection.blocking_reason)
-                continue
-            for observation in selection.accepted:
-                if observation.effective_date:
-                    base_dates.add(observation.effective_date.isoformat())
-            prices = [o.price for o in selection.accepted]
-            if len(prices) == 1:
-                if not material.confirm_point_price:
-                    problems.append(f"Einzelwert für {name} nicht als Festwert bestätigt")
-                    continue
-                stats = (prices[0], prices[0], prices[0])
-                record.assumptions.append(f"Einzelwert {name} als Festwert bestätigt")
-            else:
-                stats = price_statistics(prices)
-                has_range = True
-                if len(prices) == 2:
-                    record.assumptions.append(f"{name}: kleine Stichprobe (2 Werte)")
-            usage = material.consumption * (Decimal("1") + material.waste)
-            for index in range(3):
-                material_totals[index] += usage * stats[index] * factor
-
-        direct_parts = {
-            "Lohn": recipe.labour,
-            "Gerät": recipe.equipment,
-            "Transport": recipe.transport,
-            "Sonstige direkte Kosten": recipe.other_direct_cost,
-        }
-        supplied = {name: value for name, value in direct_parts.items() if value is not None}
-        if not supplied:
-            problems.append("Lohn-, Geräte- und Transportkosten fehlen (nur Materialkosten)")
-        else:
-            missing_parts = [name for name in ("Lohn", "Gerät", "Transport") if direct_parts[name] is None]
-            if missing_parts:
-                record.assumptions.append(
-                    f"Nicht separat angegeben (als in den übrigen Kosten enthalten angenommen): {', '.join(missing_parts)}"
-                )
-        if request.future_years:
-            record.assumptions.append(
-                f"Preissteigerung auf Material: Faktor {factor.normalize()} ({request.future_years} Jahre)"
-            )
-
-        if item.quantity is None or item.quantity < 0:
-            problems.append("Menge fehlt oder ist negativ")
-        if problems:
+        try:
+            outcome = _price_item(item, recipe, record, catalogue, request, factor, groups)
+        except (InvalidOperation, ArithmeticError):
             record.status = ItemStatus.NEEDS_REVIEW
-            record.missing.extend(problems)
+            record.missing.append("Kostenangaben lassen sich nicht berechnen (Wert außerhalb des Rechenbereichs)")
             continue
-
-        extras = sum(supplied.values(), Decimal("0"))
-        if recipe.materials:
-            record.material_cost = _scenario(tuple(material_totals))  # type: ignore[arg-type]
-        eps = tuple(
-            bid_unit_price(material_totals[i] + extras, request.overhead, request.risk_allowance, request.company_margin)
-            for i in range(3)
-        )
-        gps = tuple(total_price(item.quantity, ep) for ep in eps)  # type: ignore[arg-type]
-        record.bid_unit_price = _scenario(eps)  # type: ignore[arg-type]
-        record.bid_total = _scenario(gps)  # type: ignore[arg-type]
-        record.status = ItemStatus.ESTIMATED if recipe.materials else ItemStatus.MANUAL_COST
-        record.point_only = not has_range
-        if item.quantity == 0:
-            record.assumptions.append("Menge 0: GP 0,00 €, EP bleibt sichtbar")
-        priced_gp[item.id] = gps  # type: ignore[assignment]
-        if has_range:
+        if outcome is None:
+            continue
+        gps, item_dates, kind = outcome
+        priced_gp[item.id] = gps
+        base_dates.update(item_dates)
+        if kind == "range":
             range_items += 1
         else:
             fixed_items += 1
-
     active = len(items) - excluded
     priced = len(priced_gp)
     unresolved = active - priced
@@ -239,7 +166,7 @@ def calculate_estimate(
     )
 
     titles = _title_totals(items, nodes, priced_gp, {r.item_id: r for r in estimate_items})
-    material_groups = [_material_group(key, selection, unit) for key, (selection, unit) in groups.items()]
+    material_groups = [_material_group(key, selection, unit) for (key, unit), selection in groups.items()]
 
     return Estimate(
         estimate_id=estimate_id,
@@ -265,24 +192,144 @@ def calculate_estimate(
     )
 
 
+def _price_item(
+    item: Item,
+    recipe: CostRecipe,
+    record: EstimateItem,
+    catalogue: Catalogue,
+    request: EstimateRequest,
+    factor: Decimal,
+    groups: dict[tuple[str, str], Selection],
+) -> tuple[tuple[Decimal, Decimal, Decimal], set[str], str] | None:
+    """Prices one item in place on `record`. Returns (GP triple, price dates, 'range'|'fixed') or None."""
+    material_totals = [Decimal("0")] * 3
+    has_range = has_fixed = False
+    problems: list[str] = []
+    dates: set[str] = set()
+    suppliers: set[str] = set()
+    seen_evidence: set[str] = set()
+    for material in recipe.materials:
+        selection = select_observations(
+            catalogue.list_candidates(material.material_key, material.unit, request.region), material, request
+        )
+        groups.setdefault((material.material_key, material.unit), selection)
+        name = selection.accepted[0].specification if selection.accepted else material.material_key
+        for observation in selection.accepted:
+            if observation.observation_id not in seen_evidence:
+                seen_evidence.add(observation.observation_id)
+                record.evidence.append(_evidence(observation, selection.date_treatment))
+            suppliers.add(observation.supplier)
+        record.observation_count += len(selection.accepted)
+        record.assumptions.extend(selection.confirmed_terms)
+        for observation_id, reason in selection.excluded:
+            if reason != "Andere Spezifikation":
+                record.assumptions.append(f"Ausgeschlossen {observation_id}: {reason}")
+        if not selection.accepted:
+            problems.append(f"Keine zulässigen Preise für {name}")
+            continue
+        if selection.blocking_reason:
+            problems.append(f"{name}: {selection.blocking_reason}")
+            continue
+        prices = [o.price for o in selection.accepted]
+        if selection.supplier_count < 2:
+            # One publisher, even with several rows, is no independent market range (plan section 4).
+            if not material.confirm_point_price:
+                problems.append(f"Einzelwert für {name} (nur ein Anbieter) nicht als Festwert bestätigt")
+                continue
+            point = price_statistics(prices)[1]
+            stats = (point, point, point)
+            has_fixed = True
+            record.assumptions.append(f"Einzelwert {name} als Festwert bestätigt (ein Anbieter)")
+        else:
+            stats = price_statistics(prices)
+            has_range = True
+            if selection.supplier_count == 2:
+                record.assumptions.append(f"{name}: kleine Stichprobe (2 Anbieter)")
+        dates.update(o.effective_date.isoformat() for o in selection.accepted if o.effective_date)
+        usage = material.consumption * (Decimal("1") + material.waste)
+        for index in range(3):
+            material_totals[index] += usage * stats[index] * factor
+    record.supplier_count = len(suppliers)
+
+    if len(dates) > 1 and not request.confirm_common_date:
+        problems.append("Materialpreise mit unterschiedlichem Preisstand; gemeinsamen Stichtag bestätigen")
+    elif len(dates) > 1:
+        record.assumptions.append("Gemeinsamer Preisstand für alle Materialien vom Nutzer bestätigt")
+
+    direct_parts = {
+        "labour": ("Lohn", recipe.labour),
+        "equipment": ("Gerät", recipe.equipment),
+        "transport": ("Transport", recipe.transport),
+    }
+    unresolved_parts = [
+        label for key, (label, value) in direct_parts.items() if value is None and key not in recipe.included_elsewhere
+    ]
+    if unresolved_parts:
+        problems.append(
+            f"Nicht angegeben und nicht als enthalten bestätigt: {', '.join(unresolved_parts)}"
+        )
+    confirmed_included = [direct_parts[key][0] for key in recipe.included_elsewhere if direct_parts[key][1] is None]
+    if confirmed_included:
+        record.assumptions.append(f"Als in den übrigen Angaben enthalten bestätigt: {', '.join(confirmed_included)}")
+    if request.future_years and recipe.materials:
+        record.assumptions.append(
+            f"Preissteigerung auf Material: Faktor {factor.normalize()} ({request.future_years} Jahre)"
+        )
+    if item.quantity is None or item.quantity < 0:
+        problems.append("Menge fehlt oder ist negativ")
+    if problems:
+        record.status = ItemStatus.NEEDS_REVIEW
+        record.missing.extend(problems)
+        return None
+
+    extras = sum(
+        (value for value in (recipe.labour, recipe.equipment, recipe.transport, recipe.other_direct_cost) if value is not None),
+        Decimal("0"),
+    )
+    if recipe.materials:
+        record.material_cost = _scenario(tuple(material_totals))  # type: ignore[arg-type]
+    eps = tuple(
+        bid_unit_price(material_totals[i] + extras, request.overhead, request.risk_allowance, request.company_margin)
+        for i in range(3)
+    )
+    gps = tuple(total_price(item.quantity, ep) for ep in eps)  # type: ignore[arg-type]
+    record.bid_unit_price = _scenario(eps)  # type: ignore[arg-type]
+    record.bid_total = _scenario(gps)  # type: ignore[arg-type]
+    record.status = ItemStatus.ESTIMATED if recipe.materials else ItemStatus.MANUAL_COST
+    record.point_only = not has_range
+    if has_range and has_fixed:
+        record.assumptions.append("Gemischt: Spanne nur für einen Teil der Materialien, Rest Festwerte")
+    if item.quantity == 0:
+        record.assumptions.append("Menge 0: GP 0,00 €, EP bleibt sichtbar")
+    # Any fixed input makes the item a fixed-assumption item (conservative; plan section 5.1).
+    kind = "range" if has_range and not has_fixed else "fixed"
+    return gps, dates, kind  # type: ignore[return-value]
+
+
 def _title_totals(
     items: list[Item],
     nodes: list[BoQNode],
     priced_gp: dict[str, tuple[Decimal, Decimal, Decimal]],
     records: dict[str, EstimateItem],
 ) -> list[TitleTotal]:
-    by_node: dict[str, list[Item]] = defaultdict(list)
+    """Totals per node over all descendant items (Los > Titel > Untertitel), same item set."""
+    parent = {node.id: node.parent_id for node in nodes}
+    members: dict[str, list[Item]] = defaultdict(list)
     for item in items:
-        if item.node_id:
-            by_node[item.node_id].append(item)
+        node_id = item.node_id
+        guard = 0
+        while node_id is not None and guard < 64:
+            members[node_id].append(item)
+            node_id = parent.get(node_id)
+            guard += 1
     result = []
     for node in nodes:
-        members = by_node.get(node.id)
-        if not members:
+        group = members.get(node.id)
+        if not group:
             continue
-        priced = [priced_gp[i.id] for i in members if i.id in priced_gp]
+        priced = [priced_gp[i.id] for i in group if i.id in priced_gp]
         unresolved = sum(
-            1 for i in members if i.id not in priced_gp and records[i.id].status is not ItemStatus.EXCLUDED
+            1 for i in group if i.id not in priced_gp and records[i.id].status is not ItemStatus.EXCLUDED
         )
         totals = (
             Scenario(**{name: sum((g[k] for g in priced), Decimal("0")) for k, name in enumerate(SCENARIOS)})
