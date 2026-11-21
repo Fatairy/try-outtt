@@ -1,6 +1,7 @@
 """Price catalogue (Person A): SQLite tables, imports and the frozen read interface for Person B.
 
-Frozen interface for B:
+Frozen interface for B (implemented by SqliteCatalogue / get_catalogue() at the end of this module,
+returning B's contracts types; the module-level functions below are the storage layer):
     list_candidates(material_key, normalized_unit, region) -> list[PriceObservation]
     get_index(series_id, period) -> IndexPoint | None
     catalogue_version() -> str
@@ -80,7 +81,7 @@ def _check_iso_date(value: str | None) -> str | None:
     return value
 
 
-# PROVISIONAL until B publishes backend/app/pricing/contracts.py (B may move these models there).
+# Internal storage records (A). B-facing types come from contracts.py via SqliteCatalogue below.
 # Field names align with Person C's provisional frontend Evidence contract.
 class PriceSource(BaseModel):
     source_id: str
@@ -96,7 +97,7 @@ class PriceSource(BaseModel):
     last_checked_at: str | None = None
 
 
-# PROVISIONAL until B publishes backend/app/pricing/contracts.py.
+# Internal storage record; SqliteCatalogue converts it to contracts.PriceObservation for B.
 class PriceObservation(BaseModel):
     observation_id: str
     source_id: str
@@ -137,7 +138,7 @@ class PriceObservation(BaseModel):
         return _check_iso_date(value)
 
 
-# PROVISIONAL until B publishes backend/app/pricing/contracts.py.
+# Internal storage record; SqliteCatalogue converts it to contracts.IndexPoint for B.
 class IndexPoint(BaseModel):
     series_id: str = Field(min_length=1)
     period: str
@@ -842,12 +843,12 @@ def catalogue_counts(database_path: Path | None = None) -> dict:
                 "ORDER BY cost_basis, material_key"
             ),
             "suppliers_per_family": pairs(
-                "SELECT cost_basis, material_family, COUNT(DISTINCT source_id) "
+                "SELECT cost_basis, material_family, COUNT(DISTINCT COALESCE(supplier, source_id)) "
                 f"FROM price_observation WHERE {non_installed} "
                 "GROUP BY cost_basis, material_family ORDER BY cost_basis, material_family"
             ),
             "suppliers_per_key": pairs(
-                "SELECT cost_basis, material_key, COUNT(DISTINCT source_id) "
+                "SELECT cost_basis, material_key, COUNT(DISTINCT COALESCE(supplier, source_id)) "
                 f"FROM price_observation WHERE {non_installed} "
                 "GROUP BY cost_basis, material_key ORDER BY cost_basis, material_key"
             ),
@@ -859,3 +860,92 @@ def catalogue_counts(database_path: Path | None = None) -> dict:
     counts["date_basis"] = date_basis_summary(database_path)
     counts["catalogue_version"] = catalogue_version(database_path)
     return counts
+
+
+# ---------------------------------------------------------------------------- adapter for Person B
+#
+# B's frozen contract (backend/app/pricing/contracts.py) expects an object with list_candidates,
+# get_index and catalogue_version that returns B's own PriceObservation/IndexPoint types, plus the
+# materials() list B's router uses for the material picker. The module-level functions above stay
+# the storage layer; this adapter only converts rows. Rows whose price or unit is unknown are not
+# offered as candidates (unknown stays unknown, never zero). No arithmetic, no network.
+
+_CONTRACT_REVIEW = {"accepted": "accepted", "rejected": "rejected"}  # ready / needs_review -> pending
+
+
+def _to_contract_observation(observation: "PriceObservation"):
+    from . import contracts
+
+    if observation.price is None or observation.unit is None:
+        return None
+    return contracts.PriceObservation(
+        observation_id=observation.observation_id,
+        source_id=observation.source_id,
+        supplier=observation.supplier or observation.source_id,
+        source_url=observation.source_url,
+        locator=observation.locator,
+        material_key=observation.material_key or "",
+        specification=observation.specification or observation.material_key or "",
+        cost_basis=contracts.CostBasis(observation.cost_basis.value),
+        price=Decimal(observation.price),
+        unit=observation.unit,
+        currency=observation.currency,
+        tax_basis=observation.tax_basis.value,
+        effective_date=date.fromisoformat(observation.effective_date) if observation.effective_date else None,
+        retrieval_date=date.fromisoformat(observation.retrieval_date) if observation.retrieval_date else None,
+        region=observation.region,
+        delivery_basis=observation.delivery_basis,
+        quantity_tier=observation.quantity_tier,
+        review_status=contracts.ReviewStatus(_CONTRACT_REVIEW.get(observation.review_status.value, "pending")),
+        fingerprint=observation.fingerprint or observation.observation_id,
+    )
+
+
+class SqliteCatalogue:
+    """Person A's SQLite catalogue behind B's frozen `contracts.Catalogue` protocol."""
+
+    def __init__(self, database_path: Path | None = None):
+        self.database_path = database_path
+        init_catalogue(database_path)
+
+    def list_candidates(self, material_key: str, normalized_unit: str, region: str | None):
+        converted = (
+            _to_contract_observation(o)
+            for o in list_candidates(material_key, normalized_unit, region, self.database_path)
+        )
+        return [o for o in converted if o is not None]
+
+    def get_index(self, series_id: str, period: str):
+        from . import contracts
+
+        point = get_index(series_id, period, self.database_path)
+        if point is None:
+            return None
+        return contracts.IndexPoint(
+            series_id=point.series_id,
+            period=point.period,
+            value=Decimal(point.value),
+            tax_basis=point.tax_basis.value if point.tax_basis else "unknown",
+            source=point.source_url or point.series_id,
+        )
+
+    def catalogue_version(self) -> str:
+        return catalogue_version(self.database_path)
+
+    def materials(self):
+        """Non-rejected material-supply observations with a known price and unit, sorted by ID."""
+
+        def query(connection: sqlite3.Connection) -> list[sqlite3.Row]:
+            return connection.execute(
+                f"SELECT {_OBSERVATION_COLUMNS} FROM price_observation "
+                "WHERE cost_basis = 'material_supply' AND review_status != 'rejected' "
+                "ORDER BY observation_id"
+            ).fetchall()
+
+        converted = (_to_contract_observation(_row_to_observation(r)) for r in _read(query, self.database_path))
+        return [o for o in converted if o is not None]
+
+
+def get_catalogue() -> SqliteCatalogue:
+    """Drop-in replacement for interim_catalogue.get_catalogue (B switches the import in router.py)."""
+    return SqliteCatalogue()

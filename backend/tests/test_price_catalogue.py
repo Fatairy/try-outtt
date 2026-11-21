@@ -1083,3 +1083,94 @@ def test_cli_collect_success_with_fake_opener(capsys, monkeypatch):
     _, report = run_cli(capsys, "report")
     assert "material_supply / accepted: 2" in report
     assert "material_supply / needs_review: 1" in report
+
+
+# ---------------------------------------------------------------- adapter for B's contracts (SYNTHETIC)
+
+
+def test_sqlite_catalogue_returns_b_contract_types(db):
+    from datetime import date
+
+    from app.pricing import contracts
+
+    catalogue.upsert_observations(
+        [
+            make_obs(observation_id="C1"),
+            make_obs(observation_id="C2", review_status=ReviewStatus.ready, price="25.00"),
+            make_obs(observation_id="C3", review_status=ReviewStatus.needs_review, price="26.00"),
+            make_obs(observation_id="C4", review_status=ReviewStatus.rejected, price="27.00"),
+        ],
+        make_source(),
+    )
+    found = catalogue.get_catalogue().list_candidates("concrete_aggregate|0-8", "t", None)
+    assert [o.observation_id for o in found] == ["C1", "C2", "C3"]
+    first = found[0]
+    assert isinstance(first, contracts.PriceObservation)
+    assert first.price == Decimal("23.54")
+    assert first.effective_date == date(2026, 4, 1)
+    assert first.cost_basis is contracts.CostBasis.MATERIAL_SUPPLY
+    assert first.tax_basis == "net"
+    assert first.fingerprint
+    status = {o.observation_id: o.review_status for o in found}
+    # Only truly accepted rows are ACCEPTED; 'ready' and 'needs_review' are PENDING for B.
+    assert status == {
+        "C1": contracts.ReviewStatus.ACCEPTED,
+        "C2": contracts.ReviewStatus.PENDING,
+        "C3": contracts.ReviewStatus.PENDING,
+    }
+
+
+def test_sqlite_catalogue_skips_unknown_price_and_keeps_basis_separate(db):
+    catalogue.upsert_observations(
+        [
+            make_obs(observation_id="M1"),
+            make_obs(observation_id="M2", price=None),
+            make_obs(observation_id="I1", cost_basis=CostBasis.installed_selling_rate, price="90.00"),
+            make_obs(observation_id="P1", cost_basis=CostBasis.planning_benchmark, price="1500.00"),
+        ],
+        make_source(),
+    )
+    materials = catalogue.get_catalogue().materials()
+    assert [o.observation_id for o in materials] == ["M1"]
+    candidates = catalogue.get_catalogue().list_candidates("concrete_aggregate|0-8", "t", None)
+    basis = {o.observation_id: o.cost_basis.value for o in candidates}
+    assert "M2" not in basis  # unknown price is not offered, never treated as zero
+    assert basis["I1"] == "installed_selling_rate"
+    assert basis["P1"] == "planning_benchmark"
+
+
+def test_sqlite_catalogue_index_and_version(db):
+    from app.pricing import contracts
+
+    adapter = catalogue.get_catalogue()
+    assert adapter.get_index("SYNTHETIC_TEST_SERIES", "2026-Q2") is None
+    before = adapter.catalogue_version()
+    catalogue.import_index_csv(INDEX_CSV)
+    point = adapter.get_index("SYNTHETIC_TEST_SERIES", "2026-Q2")
+    assert isinstance(point, contracts.IndexPoint)
+    assert point.value == Decimal("103.250")
+    assert point.source == "https://example.invalid/synthetic-index"
+    assert adapter.catalogue_version() != before
+
+
+def test_supplier_counts_count_suppliers_not_sources(db):
+    catalogue.upsert_observations([make_obs(observation_id="S1")], make_source("SYN_SRC_1"))
+    catalogue.upsert_observations(
+        [make_obs(observation_id="S2", source_id="SYN_SRC_2", price="24.00", effective_date="2026-04-02")],
+        make_source("SYN_SRC_2"),
+    )
+    catalogue.upsert_observations(
+        [
+            make_obs(
+                observation_id="S3",
+                source_id="SYN_SRC_3",
+                supplier="SYNTHETIC Other Supplier",
+                price="25.00",
+            )
+        ],
+        make_source("SYN_SRC_3", supplier="SYNTHETIC Other Supplier"),
+    )
+    counts = catalogue.catalogue_counts()
+    per_key = {key: n for basis, key, n in counts["suppliers_per_key"] if basis == "material_supply"}
+    # Two sources of the same supplier count once; a different supplier counts separately.
+    assert per_key["concrete_aggregate|0-8"] == 2
