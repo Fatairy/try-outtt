@@ -42,7 +42,13 @@ function findingCard(reasoningId: string): HTMLElement {
 
 beforeEach(() => {
   fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
+  // Project details (Person C) load beside every result; answer "not mounted" so the counted
+  // upload/review/delete calls stay unchanged.
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    String(url).endsWith("/details")
+      ? Promise.resolve(new Response(null, { status: 404 }))
+      : fetchMock(url, init),
+  );
 });
 
 afterEach(() => {
@@ -62,7 +68,7 @@ describe("App", () => {
     let resolveUpload: (response: Response) => void = () => {};
     fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (resolveUpload = resolve)));
     render(<App />);
-    expect(screen.getByText("Lokal · Regeln R01–R10")).toBeInTheDocument();
+    expect(screen.getByText("Lokal · Regeln R01–R10 · Preiskalkulation")).toBeInTheDocument();
     await upload("langsam.x83");
     expect(
       await screen.findByText("Das LV wird eingelesen; anschließend laufen R01–R10 automatisch."),
@@ -439,7 +445,7 @@ describe("App with Excel import", () => {
       ".xml,.x81,.x83,.x84,.x86,.d83,.d84,.d86,.xlsx,.xlsm",
     );
     expect(
-      screen.getByText("Import GAEB XML und Excel · formale Regelprüfung R01–R10"),
+      screen.getByText("Import GAEB XML, GAEB 90 und Excel · formale Regelprüfung R01–R10 · Preiskalkulation aus hinterlegten Quellen"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Milestone 1/)).toBeNull();
   });
