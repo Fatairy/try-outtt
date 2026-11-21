@@ -16,6 +16,8 @@ The milestone workflow prepends one entry per milestone. Manual edits get a shor
 - Real-file results (observed, not labels): LV24069 D86 197 items, 536.991,65 €, findings R01 38, R02 38, R05 38, R07 3, R08 2. StBALV D86 249 items, 897.305,45 €, 31 findings. Angebot D84 274 items, 988.913,89 €, 2 findings with R05/R06/R07/R08/R09 skipped (warning). StBALV D84 249 price-only items, 1 finding (R03). D83 159 items unpriced.
 - Test run: pytest 621 passed, frontend 117 passed in 6 files, build OK, e2e 4 passed, price catalogue cmp identical.
 - Fix rounds: 0. Tokens before release: output tokens plan 54136, build 178166, verify 12568, release 0, total 244870 (the full total is added by the main session after the run).
+- Commit `2827c2d`. Tokens: total 682,769 (input + output, 5 agents, about 38 min); output tokens: plan 54,136, build 178,166, verify 12,568, release 17,731, total 262,601.
+- Follow-up: upload step label now names GAEB 90 (reviewer note).
 
 ## Milestones 1-3: gap closure and hardening
 - Shared OZ helper `backend/app/oz.py` (`oz_parts`, `segment_key`, `oz_key`); evaluation title scope uses it, so manifest and document match the same way.

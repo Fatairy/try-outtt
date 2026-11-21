@@ -428,7 +428,7 @@ describe("App with Excel import", () => {
 
   it("names Excel in the upload form and in the footer", () => {
     render(<App />);
-    expect(screen.getByText("Schritt 1 · GAEB DA XML oder Excel")).toBeInTheDocument();
+    expect(screen.getByText("Schritt 1 · GAEB DA XML, GAEB 90 oder Excel")).toBeInTheDocument();
     expect(
       screen.getByText(
         "X81, X83, X84, X86, GAEB 90 (D83, D84, D86) oder Excel (.xlsx) · maximal 25 MB · lokale Verarbeitung",

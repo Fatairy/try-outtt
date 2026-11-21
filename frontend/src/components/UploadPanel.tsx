@@ -18,7 +18,7 @@ export function UploadPanel({ busy, onUpload }: Props) {
   return (
     <form className="upload-panel" onSubmit={submit}>
       <div className="upload-copy">
-        <span className="step-label">Schritt 1 · GAEB DA XML oder Excel</span>
+        <span className="step-label">Schritt 1 · GAEB DA XML, GAEB 90 oder Excel</span>
         <h2>Leistungsverzeichnis hochladen</h2>
         <p>
           X81, X83, X84, X86, GAEB 90 (D83, D84, D86) oder Excel (.xlsx) · maximal 25 MB · lokale
