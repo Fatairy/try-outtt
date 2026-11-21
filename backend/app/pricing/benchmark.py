@@ -51,12 +51,18 @@ _SUFFIXES = ("ungen", "ung", "en", "er", "es", "e", "n", "s")
 #: Cautious synonyms for different namings of the same material (applied after umlaut folding).
 SYNONYMS = {"bituminoes": "asphalt", "bituminoesen": "asphalt", "bitumin": "asphalt"}
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+#: Anonymisation markers of the dataset, e.g. "[PERSON_172]", "[FIRMA_005]": not item text.
+_PLACEHOLDER = re.compile(r"\[[A-ZÄÖÜ]+(?:_[A-ZÄÖÜ]+)*_\d+\]")
+
+
+def strip_placeholders(text: str) -> str:
+    return _PLACEHOLDER.sub(" ", text)
 
 
 def number_signature(text: str) -> tuple[str, ...]:
     """Sorted numbers with decimal comma/point unified and trailing zeros removed (15,0 == 15)."""
     values = []
-    for raw in _NUMBER.findall(text):
+    for raw in _NUMBER.findall(strip_placeholders(text)):
         value = raw.replace(",", ".")
         if "." in value:
             value = value.rstrip("0").rstrip(".")
@@ -70,7 +76,7 @@ def _unit(raw: str | None) -> str | None:
 
 
 def _words(text: str) -> list[str]:
-    folded = re.sub(r"[-/]", " ", text.casefold().translate(_UMLAUTS))
+    folded = re.sub(r"[-/]", " ", strip_placeholders(text).casefold().translate(_UMLAUTS))
     words = [SYNONYMS.get(word, ABBREVIATIONS.get(word, word)) for word in _WORD.findall(folded)]
     return [word for word in words if word not in STOPWORDS and len(word) >= 3]
 

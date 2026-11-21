@@ -111,3 +111,13 @@ def test_fuzzy_match_still_requires_same_numbers_and_unit():
     result = match_items(items, pool, {})
     assert [r.observation_id for r in result.matches["a"].rows] == ["syn-1"]
     assert "b" not in result.matches
+
+
+def test_anonymisation_placeholders_are_not_item_text():
+    from app.pricing.benchmark import number_signature
+
+    assert number_signature("[PERSON_172]. Kl.D Gr.IV L/B 900/800mm") == ("800", "900")
+    assert similarity(profile("[PERSON_006] DN 2500"), profile("[PERSON_0000000000000000000177]")) == 0.0
+    pool = [row(1, "[PERSON_177]", unit="St", price="900")]
+    items = [make_item("1", item_id="a", unit="St", short_text="[PERSON_006]")]
+    assert match_items(items, pool, {}).matches == {}
