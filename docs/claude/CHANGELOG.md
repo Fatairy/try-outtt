@@ -2,7 +2,7 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
-## Milestone 3: Excel import with automatic column detection and manual mapping (commit: set by the release step)
+## Milestone 3: Excel import with automatic column detection and manual mapping (`560910a`)
 - Excel upload (`.xlsx`, `.xlsm`) into the common data model (F1.2, F1.5-F1.7); `.xls` and CSV give a German message. Decisions and the eight accepted defaults: [ADR 0008](adr/0008-excel-import-mapping.md).
 - Backend: `backend/app/importers/excel.py` (`preview_excel`, `parse_excel`, `detect_mapping`, `cell_decimal`, `HEADER_SYNONYMS`), shared helpers moved to `importers/common.py` and `importers/numbers.py` (XML behaviour unchanged), schemas `ExcelMapping`/`ExcelPreview`, `Project.source_format` and `Project.excel_mapping`, `POST /api/excel/preview`, form field `mapping` on `POST /api/projects`. New dependencies: `openpyxl`, `defusedxml`.
 - Hierarchy from OZ prefixes (no Los), notes become Vorbemerkungen, title totals are kept, empty cell = unknown (never 0), `1.234` = 1234 with a warning, Bedarfsposition outside and Wahlposition inside the total, formulas without stored value are reported, one bad row never stops the import.
@@ -12,7 +12,7 @@ The milestone workflow prepends one entry per milestone. Manual edits get a shor
 - Trial run in a real browser: the derived xlsx gives the same items, titles, totals and findings as the X83 for `GAEB-[PROJEKT_004]` (50 items, 4 titles, 7 x R05) and `501-24-01_GAEB-XML_sas.x83` (296 items, 25 titles, 6 x R07 and 1 x R02).
 - Evaluation status: 91 selected items, 0 approved labels, `evaluation_ready=false`; accuracy not measured ("Genauigkeit nicht gemessen"). Excel input is outside the reviewed subset.
 - Not changed: the original dataset and `data/`.
-- Fix rounds: 0. Tokens before release: output tokens plan 12607, build 168915, verify 11571, release 0, total 193093 (the full total is added by the main session after the run).
+- Fix rounds: 0. Tokens before release: output tokens plan 12607, build 168915, verify 11571, release 0, total 193093 ; final output tokens incl. release: 200,141. Total tokens (input + output, from the completion reports): 518,292 = planning run 56,845 (1 agent, about 4 min) + build run 461,447 (6 agents, about 46 min).
 
 ## Milestone 2: rules R05-R10 and evaluation against reviewed subset (`09374c9`)
 - Rules R05 (Langtext), R06 (Einheit zur Leistung, JSON config `backend/app/rules/config/r06_unit_fit.json`), R07 (Dublette), R08 (Mengenausreißer), R09 (Einheitspreis), R10 (Pauschale, category risk), each in `backend/app/rules/rNN.py` with hit and non-hit tests. Registry now holds R01-R10 ([ADR 0006](adr/0006-rule-registry-and-isolation.md)).
