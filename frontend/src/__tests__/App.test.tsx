@@ -41,6 +41,7 @@ function findingCard(reasoningId: string): HTMLElement {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   fetchMock.mockReset();
   // Project details (Person C) load beside every result; answer "not mounted" so the counted
   // upload/review/delete calls stay unchanged.

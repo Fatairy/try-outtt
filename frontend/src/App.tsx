@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { deleteProject, isExcelFile, previewExcel, reviewFinding, uploadBoq } from "./api";
+import { useEffect, useState } from "react";
+import { deleteProject, getProject, isExcelFile, previewExcel, reviewFinding, uploadBoq } from "./api";
+import { forgetEstimate } from "./pricing/api";
 import { BoqExplorer } from "./components/BoqExplorer";
 import { ExcelMappingPanel } from "./components/ExcelMappingPanel";
 import { FindingsPanel } from "./components/FindingsPanel";
@@ -18,6 +19,25 @@ interface ExcelSession {
   initialMapping: ExcelMapping | null;
 }
 
+const LAST_PROJECT_KEY = "mechatum.lastProject";
+
+function storeLastProject(projectId: string | null) {
+  try {
+    if (projectId) window.localStorage.setItem(LAST_PROJECT_KEY, projectId);
+    else window.localStorage.removeItem(LAST_PROJECT_KEY);
+  } catch {
+    // Storage may be disabled; the app then simply starts empty after a reload.
+  }
+}
+
+function lastProject(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [excelSession, setExcelSession] = useState<ExcelSession | null>(null);
@@ -31,7 +51,21 @@ export default function App() {
   const [focusRevision, setFocusRevision] = useState(0);
   const [deleting, setDeleting] = useState(false);
 
+  // After a browser reload, reopen the last project so saved estimates can be shown again.
+  useEffect(() => {
+    const projectId = lastProject();
+    if (!projectId) return;
+    let active = true;
+    getProject(projectId)
+      .then((analysis) => active && setResult((current) => current ?? analysis))
+      .catch(() => storeLastProject(null));
+    return () => {
+      active = false;
+    };
+  }, []);
+
   function showResult(analysis: AnalysisResult, source: File | null) {
+    storeLastProject(analysis.project.id);
     setResult(analysis);
     setHeldFile(source);
     setExcelSession(null);
@@ -126,6 +160,8 @@ export default function App() {
     setError(null);
     try {
       await deleteProject(result.project.id);
+      forgetEstimate(result.project.id);
+      storeLastProject(null);
       setResult(null);
       setHeldFile(null);
       setFocusItemId(null);
@@ -273,7 +309,7 @@ export default function App() {
                 onJump={jumpToItem}
               />
             ) : activeView === "pricing" ? (
-              <PricingPanel projectId={result.project.id} />
+              <PricingPanel key={result.project.id} projectId={result.project.id} />
             ) : (
               <BoqExplorer
                 key={focusRevision}

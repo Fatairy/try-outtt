@@ -5,6 +5,7 @@ export class PricingApiError extends Error {
   constructor(
     message: string,
     readonly unavailable: boolean,
+    readonly notFound = false,
   ) {
     super(message);
   }
@@ -26,6 +27,7 @@ async function parse<T>(response: Response, unavailableMessage: string): Promise
   throw new PricingApiError(
     unavailable ? unavailableMessage : (detail ?? "Die Anfrage konnte nicht verarbeitet werden."),
     unavailable,
+    response.status === 404 && !unavailable,
   );
 }
 

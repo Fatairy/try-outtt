@@ -17,6 +17,8 @@ class Selection:
     accepted: list[PriceObservation] = field(default_factory=list)
     excluded: list[tuple[str, str]] = field(default_factory=list)  # (observation_id, German reason)
     date_treatment: str | None = None
+    #: Assumptions the reviewer confirmed (shown with the item).
+    confirmed_terms: list[str] = field(default_factory=list)
     #: Set when the accepted observations cannot be combined (e.g. different dates without index).
     blocking_reason: str | None = None
 
@@ -51,6 +53,12 @@ def select_observations(
             reason = "Nicht freigegeben"
         elif not (observation.source_url or observation.locator):
             reason = "Quelle nicht nachvollziehbar"
+        elif request.region and observation.region and observation.region != request.region:
+            reason = "Andere Region"
+        elif request.region and not observation.region and not material.confirm_terms:
+            reason = "Region unbekannt (Bedingungen nicht bestätigt)"
+        elif observation.delivery_basis is None and not material.confirm_terms:
+            reason = "Lieferbasis unbekannt (Bedingungen nicht bestätigt)"
         elif observation.fingerprint in seen:
             reason = "Dublette"
         if reason:
@@ -59,10 +67,18 @@ def select_observations(
         seen.add(observation.fingerprint)
         selection.accepted.append(observation)
 
+    bases = {observation.delivery_basis for observation in selection.accepted}
+    if len(bases) > 1:
+        selection.blocking_reason = "Unterschiedliche Lieferbedingungen in einer Vergleichsgruppe"
+    if material.confirm_terms and any(o.delivery_basis is None for o in selection.accepted):
+        selection.confirmed_terms.append("Lieferbasis unbekannt – vom Nutzer als vergleichbar bestätigt")
+    if material.confirm_terms and request.region and any(o.region is None for o in selection.accepted):
+        selection.confirmed_terms.append("Region unbekannt – vom Nutzer als vergleichbar bestätigt")
+
     dates = {observation.effective_date for observation in selection.accepted}
     if len(dates) == 1:
         selection.date_treatment = "Gleicher Preisstand, keine Datumsanpassung"
-    elif len(dates) > 1:
+    elif len(dates) > 1 and not selection.blocking_reason:
         if request.confirm_common_date:
             selection.date_treatment = "Gemeinsamer Preisstand vom Nutzer bestätigt (keine Indexanpassung)"
         else:

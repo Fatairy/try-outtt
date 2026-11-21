@@ -37,6 +37,7 @@ export interface EstimateRequest {
   overhead: Decimal;
   region: string | null;
   recipe_version: string | null;
+  confirm_common_date?: boolean;
 }
 
 export type CostBasis =
@@ -154,7 +155,10 @@ export interface RecipeMaterial {
   consumption: Decimal;
   waste: Decimal;
   confirm_point_price: boolean;
+  confirm_terms: boolean;
 }
+
+export type CostComponent = "labour" | "equipment" | "transport";
 
 export interface CostRecipe {
   item_id: string;
@@ -163,6 +167,7 @@ export interface CostRecipe {
   equipment: Decimal | null;
   transport: Decimal | null;
   other_direct_cost: Decimal | null;
+  included_elsewhere: CostComponent[];
   author: string | null;
   note: string | null;
 }

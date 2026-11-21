@@ -175,10 +175,10 @@ def test_missing_items_give_partial_subtotal_over_the_same_item_set():
 
 
 def test_material_only_recipe_is_not_a_complete_installed_price():
-    recipe = synthetic_recipe("i1", other_direct_cost=None)
+    recipe = synthetic_recipe("i1", other_direct_cost=None, included_elsewhere=[])
     item = run([ten_units()], [recipe]).items[0]
     assert item.status is ItemStatus.NEEDS_REVIEW
-    assert any("nur Materialkosten" in m for m in item.missing)
+    assert any("Lohn, Gerät, Transport" in m for m in item.missing)
 
 
 def test_manual_cost_and_excluded_items_and_zero_quantity():
@@ -215,3 +215,124 @@ def test_uploaded_source_prices_are_never_changed():
     item = ten_units(unit_price="999.99", total_price="9999.90")
     run([item], [synthetic_recipe("i1")])
     assert item.unit_price == Decimal("999.99") and item.total_price == Decimal("9999.90")
+
+
+# ---------------------------------------------------------------- review regressions
+
+
+def test_one_zero_component_does_not_make_a_material_only_cost_complete():
+    recipe = synthetic_recipe("i1", other_direct_cost=None, included_elsewhere=[], transport=Decimal("0"))
+    estimate = run([ten_units()], [recipe])
+    assert estimate.items[0].status is ItemStatus.NEEDS_REVIEW
+    assert "Lohn, Gerät" in " ".join(estimate.items[0].missing)
+    assert estimate.total_kind == "partial_subtotal"
+
+
+@pytest.mark.parametrize("value", ["1e27", "1E+999999", "123456789012345678901234567890", "NaN", "-1", "0.123456789"])
+def test_recipe_values_are_bounded(value):
+    with pytest.raises(ValidationError):
+        synthetic_recipe("i1", other_direct_cost=Decimal(value))
+    with pytest.raises(ValidationError):
+        RecipeMaterial(material_key=SYNTHETIC_KEY, unit="m3", consumption=Decimal(value))
+
+
+def test_duplicate_material_in_one_recipe_is_rejected():
+    material = RecipeMaterial(material_key=SYNTHETIC_KEY, unit="m3", consumption=Decimal("1"))
+    with pytest.raises(ValidationError):
+        synthetic_recipe("i1", materials=[material, material])
+
+
+def test_region_and_delivery_terms_are_gates():
+    catalogue = SyntheticCatalogue(
+        [
+            synthetic_observation(1, "100", region="Berlin"),
+            synthetic_observation(2, "120", region="Bayern"),
+            synthetic_observation(3, "150", region="Berlin"),
+        ]
+    )
+    request = SYNTHETIC_REQUEST.model_copy(update={"region": "Berlin"})
+    item = run([ten_units()], [synthetic_recipe("i1")], catalogue, request).items[0]
+    assert item.observation_count == 2 and "Andere Region" in " ".join(item.assumptions)
+
+    unknown = SyntheticCatalogue([synthetic_observation(1, "100", delivery_basis=None), synthetic_observation(2, "120", delivery_basis=None)])
+    blocked = run([ten_units()], [synthetic_recipe("i1")], unknown).items[0]
+    assert blocked.status is ItemStatus.NEEDS_REVIEW
+    confirmed_recipe = synthetic_recipe(
+        "i1", materials=[RecipeMaterial(material_key=SYNTHETIC_KEY, unit="m3", consumption=Decimal("1"), confirm_terms=True)]
+    )
+    confirmed = run([ten_units()], [confirmed_recipe], unknown).items[0]
+    assert confirmed.status is ItemStatus.ESTIMATED
+    assert any("Lieferbasis unbekannt" in a for a in confirmed.assumptions)
+
+    mixed = SyntheticCatalogue([synthetic_observation(1, "100"), synthetic_observation(2, "120", delivery_basis="frei Baustelle")])
+    assert run([ten_units()], [synthetic_recipe("i1")], mixed).items[0].status is ItemStatus.NEEDS_REVIEW
+
+
+def test_dates_are_checked_across_the_materials_of_an_item():
+    other_key = "synthetic:material-b"
+    catalogue = SyntheticCatalogue(
+        [
+            *[synthetic_observation(n, p) for n, p in ((1, "100"), (2, "120"))],
+            synthetic_observation(3, "10", material_key=other_key, effective_date=date(2019, 1, 1)),
+            synthetic_observation(4, "12", material_key=other_key, effective_date=date(2019, 1, 1)),
+        ]
+    )
+    recipe = synthetic_recipe(
+        "i1",
+        materials=[
+            RecipeMaterial(material_key=SYNTHETIC_KEY, unit="m3", consumption=Decimal("1")),
+            RecipeMaterial(material_key=other_key, unit="m3", consumption=Decimal("1")),
+        ],
+    )
+    item = run([ten_units()], [recipe], catalogue).items[0]
+    assert item.status is ItemStatus.NEEDS_REVIEW
+    assert any("unterschiedlichem Preisstand" in m for m in item.missing)
+
+
+def test_several_rows_from_one_supplier_are_not_a_range():
+    catalogue = SyntheticCatalogue(
+        [synthetic_observation(1, "100", supplier="Ein Lieferant"), synthetic_observation(2, "150", supplier="Ein Lieferant")]
+    )
+    assert run([ten_units()], [synthetic_recipe("i1")], catalogue).items[0].status is ItemStatus.NEEDS_REVIEW
+    recipe = synthetic_recipe(
+        "i1", materials=[RecipeMaterial(material_key=SYNTHETIC_KEY, unit="m3", consumption=Decimal("1"), confirm_point_price=True)]
+    )
+    estimate = run([ten_units()], [recipe], catalogue)
+    assert estimate.items[0].point_only and estimate.coverage.fixed_assumption_items == 1
+    assert estimate.items[0].supplier_count == 1
+
+
+def test_mixed_range_and_fixed_inputs_count_as_fixed_assumption():
+    other_key = "synthetic:material-b"
+    catalogue = SyntheticCatalogue([*SyntheticCatalogue().observations, synthetic_observation(9, "5", material_key=other_key)])
+    recipe = synthetic_recipe(
+        "i1",
+        materials=[
+            RecipeMaterial(material_key=SYNTHETIC_KEY, unit="m3", consumption=Decimal("1")),
+            RecipeMaterial(material_key=other_key, unit="m3", consumption=Decimal("1"), confirm_point_price=True),
+        ],
+    )
+    estimate = run([ten_units()], [recipe], catalogue)
+    assert estimate.coverage.fixed_assumption_items == 1 and estimate.coverage.range_evidence_items == 0
+    assert estimate.items[0].point_only is False
+
+
+def test_title_totals_roll_up_through_parent_nodes():
+    lot = BoQNode(id="L", parent_id=None, kind=NodeKind.LOT, name="Los 1")
+    title = BoQNode(id="01", parent_id="L", kind=NodeKind.TITLE, name="Titel 1")
+    estimate = run([ten_units()], [synthetic_recipe("i1")], nodes=[lot, title])
+    assert [t.name for t in estimate.titles] == ["Los 1", "Titel 1"]
+    assert all(t.totals.optimal == Decimal("1951.90") for t in estimate.titles)
+
+
+@pytest.mark.parametrize(
+    "changes, ok",
+    [({"base_period": "1999-Q9"}, False), ({"future_years": True}, False), ({"company_margin": "0.10000000000"}, True)],
+)
+def test_request_edge_cases(changes, ok):
+    data = SYNTHETIC_REQUEST.model_dump(mode="json") | changes
+    if ok:
+        EstimateRequest.model_validate(data)
+    else:
+        with pytest.raises(ValidationError):
+            EstimateRequest.model_validate(data)

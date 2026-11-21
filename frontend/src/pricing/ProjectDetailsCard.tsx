@@ -91,8 +91,12 @@ export function ProjectDetailsCard({ projectId, load = getProjectDetails, save =
         const unchanged = current.provenance !== "mock" && value === current.value;
         if (!unchanged) update[field] = value === "" ? null : value;
       }
-      setDetails(await save(projectId, update));
-      setEditing(false);
+      const saved = await save(projectId, update);
+      // Ignore a late answer for a project that is no longer shown.
+      if (saved.project_id === projectId) {
+        setDetails(saved);
+        setEditing(false);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Speichern fehlgeschlagen.");
     } finally {

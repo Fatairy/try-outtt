@@ -42,6 +42,7 @@ def synthetic_recipe_json(item_id, **overrides):
         "item_id": item_id,
         "materials": [{"material_key": "synthetic:material-a", "unit": "m3", "consumption": "1"}],
         "other_direct_cost": "40",
+        "included_elsewhere": ["labour", "equipment", "transport"],
     }
     recipe.update(overrides)
     return recipe
@@ -141,8 +142,11 @@ def test_real_material_is_a_single_value_until_confirmed(client):
     material = client.get("/api/pricing/materials").json()[0]
     recipe = {
         "item_id": items[0]["id"],
-        "materials": [{"material_key": material["material_key"], "unit": material["unit"], "consumption": "1"}],
+        "materials": [
+            {"material_key": material["material_key"], "unit": material["unit"], "consumption": "1", "confirm_terms": True}
+        ],
         "labour": "20",
+        "included_elsewhere": ["equipment", "transport"],
     }
     client.put(f"/api/projects/{project_id}/cost-recipes", json={"recipes": [recipe]})
     unconfirmed = client.post(f"/api/projects/{project_id}/estimates", json=REQUEST).json()
@@ -169,3 +173,24 @@ def test_2000_item_estimate_is_under_five_seconds(client, monkeypatch):
     assert response.status_code == 200
     assert response.json()["coverage"]["priced_items"] == 2000
     assert elapsed < 5, elapsed
+
+
+def test_saved_estimate_replays_identically_from_its_frozen_inputs(client, monkeypatch):
+    use_synthetic_catalogue(monkeypatch)
+    project_id, items = project_with_items(client)
+    client.put(f"/api/projects/{project_id}/cost-recipes", json={"recipes": [synthetic_recipe_json(items[0]["id"])]})
+    estimate = client.post(f"/api/projects/{project_id}/estimates", json=REQUEST).json()
+
+    from app.pricing import storage
+    from app.pricing.router import replay
+
+    frozen = storage.load_frozen_inputs(project_id, estimate["estimate_id"])
+    assert replay(frozen).model_dump(mode="json") == estimate
+
+
+def test_huge_recipe_value_is_rejected_with_german_message(client):
+    project_id, items = project_with_items(client, per_title=1)
+    bad = synthetic_recipe_json(items[0]["id"], other_direct_cost="1e28")
+    response = client.put(f"/api/projects/{project_id}/cost-recipes", json={"recipes": [bad]})
+    assert response.status_code == 422
+    assert "zu groß" in response.json()["detail"]
