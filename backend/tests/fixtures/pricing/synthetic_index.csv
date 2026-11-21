@@ -1,0 +1,4 @@
+series_id,period,value,base,tax_basis,source_url,retrieval_date
+SYNTHETIC_TEST_SERIES,2026-Q1,101.50,2021=100,net,https://example.invalid/synthetic-index,2026-11-20
+SYNTHETIC_TEST_SERIES,2026-Q2,103.250,2021=100,net,https://example.invalid/synthetic-index,2026-11-20
+SYNTHETIC_TEST_SERIES,2026-05,104.00,2021=100,net,https://example.invalid/synthetic-index,2026-11-20

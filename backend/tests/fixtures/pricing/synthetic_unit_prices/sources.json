@@ -1,0 +1,50 @@
+[
+  {
+    "_comment": "synthetic test data",
+    "source_id": "SYN_CONCRETE_2026",
+    "publisher": "SYNTHETIC Concrete Supplier",
+    "url": "https://example.invalid/synthetic-concrete.pdf",
+    "effective_from": "2026-04-01",
+    "kind": "supplier_material_list",
+    "resolved_url": "https://example.invalid/synthetic-concrete.pdf",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "pdf_pages": 3,
+    "accessed_on": "2026-11-20",
+    "region": "SYNTHETIC delivery area",
+    "tax_basis": "net",
+    "scope": "SYNTHETIC scope text: material supply only.",
+    "rights": "synthetic"
+  },
+  {
+    "_comment": "synthetic test data",
+    "source_id": "SYN_AGGREGATE_2026",
+    "publisher": "SYNTHETIC Aggregate Supplier",
+    "url": "https://example.invalid/synthetic-aggregate.pdf",
+    "effective_from": "2026-03-16",
+    "kind": "supplier_material_list",
+    "resolved_url": "https://example.invalid/synthetic-aggregate.pdf",
+    "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "pdf_pages": 2,
+    "accessed_on": "2026-11-20",
+    "region": "SYNTHETIC aggregate area",
+    "tax_basis": "net",
+    "scope": "SYNTHETIC scope text: aggregates ex works.",
+    "rights": "synthetic"
+  },
+  {
+    "_comment": "synthetic test data",
+    "source_id": "SYN_PLANNING_2025",
+    "publisher": "SYNTHETIC Planning Office",
+    "url": "https://example.invalid/synthetic-planning.pdf",
+    "effective_from": "2025-04-01",
+    "kind": "official_planning_benchmark",
+    "resolved_url": "https://example.invalid/synthetic-planning.pdf",
+    "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "pdf_pages": 2,
+    "accessed_on": "2026-11-20",
+    "region": "SYNTHETIC city",
+    "tax_basis": "unstated",
+    "scope": "SYNTHETIC scope text: broad planning context.",
+    "rights": "synthetic"
+  }
+]
