@@ -1,6 +1,6 @@
 # Challenge A: BoQ analysis assistant
 
-Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GAEB DA XML, GAEB 90 or Excel format, checks them with a formal rule set (R01-R10) and lists the findings in the browser. User interface and messages are German. Milestone 1 covers: upload (X81/X83/X84/X86) -> common data model -> rules R01-R04 -> findings list with filters and jump to the quoted text. Milestone 2 completes the rules R05-R10 and adds the evaluation against approved labels. Milestone 3 adds the Excel import (.xlsx/.xlsm) with automatic column detection and manual correction of the mapping. The GAEB 90 import (F1.4: .d83/.d84/.d86) and a paginated findings list follow in the hardening package.
+Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GAEB DA XML, GAEB 90, Excel or PDF (text layer) format, checks them with a formal rule set (R01-R10) and lists the findings in the browser. User interface and messages are German. Milestone 1 covers: upload (X81/X83/X84/X86) -> common data model -> rules R01-R04 -> findings list with filters and jump to the quoted text. Milestone 2 completes the rules R05-R10 and adds the evaluation against approved labels. Milestone 3 adds the Excel import (.xlsx/.xlsm) with automatic column detection and manual correction of the mapping. The GAEB 90 import (F1.4: .d83/.d84/.d86) and a paginated findings list follow in the hardening package. The PDF import (F1.3, text layer only, always marked "unsicher") was added ahead of the CLAUDE.md work order at the user's request ([ADR 0012](docs/claude/adr/0012-f1-3-pdf-import.md)).
 
 ## Unterstützte Uploads
 
@@ -9,8 +9,9 @@ Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GA
 | `.x81`, `.x83`, `.x84`, `.x86`, `.xml` | GAEB DA XML | Namespace-unabhängig; beschädigte Dateien werden teilweise importiert |
 | `.d83`, `.d84`, `.d86` | GAEB 90 (feste Satzlänge, 80 Zeichen) | siehe „GAEB-90-Import“ |
 | `.xlsx`, `.xlsm` | Excel | mit Spaltenzuordnung, siehe „Excel-Import“ |
+| `.pdf` | PDF mit Textebene | regelbasiert erkannt, immer „unsicher“, siehe „PDF-Import“ |
 
-**Nicht unterstützt:** GAEB 2000 (`.p81` bis `.p86`, `.p8x`): Im Datensatz gibt es keine Beispieldatei, der Upload wird mit einer deutschen Meldung abgelehnt (bitte als GAEB DA XML oder GAEB 90 exportieren). Ebenso `.xls` und CSV.
+**Nicht unterstützt:** GAEB 2000 (`.p81` bis `.p86`, `.p8x`): Im Datensatz gibt es keine Beispieldatei, der Upload wird mit einer deutschen Meldung abgelehnt (bitte als GAEB DA XML oder GAEB 90 exportieren). Ebenso `.xls` und CSV. Eingescannte PDFs ohne Textebene, verschlüsselte und beschädigte PDFs werden mit einer deutschen Meldung abgelehnt.
 
 ## Quick start
 
@@ -23,6 +24,7 @@ make test        # backend tests (pytest) and frontend tests (vitest)
 make e2e         # browser test (Playwright) with its own backend and frontend
 make evaluate    # rule findings against the approved labels of the reviewed subset
 make excel-sample  # trial-run Excel file derived from a real X83 (git-ignored cache/samples/)
+make pdf-survey  # PDF import over all dataset PDFs: counts per file and agreement with the GAEB files
 ```
 
 `make` is not installed on every machine (for example on Windows). The same steps without make:
@@ -37,9 +39,10 @@ npm --prefix frontend run build         # type check and production build
 npm --prefix frontend run test:e2e      # browser test, same as make e2e
 uv run python scripts/evaluate.py       # evaluation, same as make evaluate
 uv run python scripts/make_excel_sample.py   # same as make excel-sample
+uv run python scripts/pdf_survey.py     # same as make pdf-survey
 ```
 
-**Browser test (`make e2e`).** On first use install the browser once: `npx --prefix frontend playwright install chromium`. The test starts its own backend (port 8100, data in the git-ignored `cache/e2e`) and its own frontend (port 5174), so it does not interfere with `make dev`. It uploads real files from `Challenge A Dataset/` (X83 and an Excel file derived from it with `scripts/make_excel_sample.py`), checks the import log, the findings, filters, the jump to the quoted text, rating a finding and the German error for a faulty file. Without the dataset folder the tests that need it are skipped with a German reason; the faulty-file test still runs.
+**Browser test (`make e2e`).** On first use install the browser once: `npx --prefix frontend playwright install chromium`. The test starts its own backend (port 8100, data in the git-ignored `cache/e2e`) and its own frontend (port 5174), so it does not interfere with `make dev`. It uploads real files from `Challenge A Dataset/` (X83, GAEB 90, the LV-Ausdruck PDF and an Excel file derived from the X83 with `scripts/make_excel_sample.py`), checks the import log, the findings, filters, the jump to the quoted text, rating a finding and the German error for a faulty file. Without the dataset folder the tests that need it are skipped with a German reason; the faulty-file test still runs.
 
 `python -m pytest` and `python -m uvicorn` are used on purpose: some Windows policies block the generated `pytest.exe` and `uvicorn.exe` launchers.
 
@@ -57,7 +60,7 @@ Open http://127.0.0.1:5173, choose a GAEB XML, GAEB 90 or Excel file and press "
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /api/projects` (multipart field `file`, optional field `mapping` = JSON column mapping, Excel only) | Import and check a GAEB XML, GAEB 90 (.d83/.d84/.d86) or Excel file; returns the analysis result |
+| `POST /api/projects` (multipart field `file`, optional field `mapping` = JSON column mapping, Excel only) | Import and check a GAEB XML, GAEB 90 (.d83/.d84/.d86), Excel or PDF (text layer) file; returns the analysis result |
 | `POST /api/excel/preview` (multipart field `file`, optional `sheet`, `header_row`) | Sheets, detected header row, columns with samples and proposed mapping of an Excel file; stores nothing |
 | `GET /api/projects/{id}` | Stored analysis result, 404 if unknown |
 | `PUT /api/projects/{id}/findings/{finding_id}/review` (JSON `{"status": "open"\|"confirmed"\|"rejected", "comment": "…"}`, comment up to 2,000 characters) | Confirm, reject or comment on a finding; stored per project and returned as `reviews` by `GET /api/projects/{id}` |
@@ -73,6 +76,18 @@ Faulty files return 422 with a German message (413 if too large); a rule that fa
 - **Beschädigte Dateien:** Zeilen mit falscher Länge oder unlesbarer Satznummer werden übersprungen und mit der Zeilennummer gemeldet; eine Datei ohne Abschlusssatz (99) gilt als abgeschnitten (die letzte Position wird genannt und markiert). Die lesbaren Teile bleiben sichtbar. Eine Datei ohne Kopfsatz 00 oder mit XML-Inhalt wird mit einer deutschen Meldung abgelehnt.
 - **Angebotsdateien (D84):** In der Phase 84 sind Kurztext und Langtext nicht enthalten, die Datei `StBALV23040.D84` besteht nur aus Preissätzen (ohne Menge und Einheit). Die Prüfungen, die diese Felder brauchen (R01, R02, R05 bis R10 je nach Feld), werden dann nicht ausgeführt, und das Importprotokoll sagt das einmal auf Deutsch („Die Prüfungen … wurden nicht ausgeführt“). Bitte das zugehörige LV (D83 oder D86) hochladen. Eine D84 wird nicht mit der D86 zusammengeführt. Für X84 (XML) gilt diese Logik noch nicht.
 - **Preise:** Die D84- und D86-Dateien sind die ersten bepreisten Daten; EP und GP sind Quellwerte, keine Fehlerlabels. Ein fehlender Preis bleibt unbekannt, nie 0. R09, R10 und der Wertanteil der Befunde arbeiten auf diesen Dateien.
+
+## PDF-Import
+
+PDF-Dateien mit **Textebene** (alle 34 PDFs des Datensatzes haben eine) werden regelbasiert mit pdfplumber gelesen (`backend/app/importers/pdf_text.py`, `pdf.py`); es ist kein Sprachmodell beteiligt, gerechnet wird nur im Code. Das Ergebnis ist **immer als „unsicher“ gekennzeichnet**: Quelle „PDF (unsicher)“, Abzeichen und Hinweis im Importprotokoll, erster Importhinweis („PDF-Import: Die Struktur wurde regelbasiert … ist unsicher“) und ein Abzeichen „unsicher“ auf jedem Befund. Jede Position und jeder Titel trägt die Seite und die Originalzeile („Seite N“ in der LV-Ansicht); der Sprung vom Befund zur Textstelle funktioniert wie bei den anderen Formaten. Die Regeln R01–R10 laufen unverändert.
+
+- **Erkannte Layouts:** AVA-Ausdrucke, in denen die Ordnungszahl (OZ) mit dem Kurztext in einer Zeile steht und eine Mengenzeile die Position abschließt (`35 m3 .... ....`, `1.140,000 m3`, `1psch GP ....`, `1,000 St 26.000,000 26.000,00`), sowie das Angebotslayout mit einer Zeile je Position (`2.1.60 550,000 m³ 28,50 15.675,00`). Leere Preisspalten sind unbekannt, nie 0. „Nur Einh.-Pr.“ gilt als nicht in der Summe.
+- **Nicht unterstützt:** Ausdrucke mit relativen Ordnungszahlen (`.2`, `1.2 .. 18`; z. B. `LV_14a`–`LV_14c`). Überwiegen solche Zeilen, wird die Datei mit einer deutschen Meldung abgelehnt, sonst erscheinen sie unter „Nicht lesbare Stellen“ mit Seite und Zeile (`LV_13_ELT`: teilweise).
+- **Nicht lesbar:** Ein Scan ohne Textebene („keine Textebene (vermutlich ein Scan)“), ein verschlüsseltes oder passwortgeschütztes, ein beschädigtes PDF und eine Datei, die gar kein PDF ist, werden mit einer deutschen Meldung abgelehnt; das vorherige Ergebnis bleibt sichtbar. Eine einzelne nicht lesbare Seite wird mit ihrer Seitenzahl gemeldet, die übrigen Seiten bleiben erhalten.
+- **Laufzeit:** Das Auslesen der Textebene dominiert. Das 136-seitige `HEM2301-2_Gesamt-LV.pdf` braucht über die API rund 7 Sekunden (gemessen 6,8 s, Grenze im Test 15 s); `LV-Ausdruck-[PROJEKT_004].pdf` unter 1 Sekunde.
+- **Prüfung gegen die GAEB-Dateien:** Für sechs PDFs gibt es dasselbe LV als GAEB-Datei. Die Tests (`backend/tests/test_pdf_real.py`, überspringen ohne Datensatz) vergleichen OZ, Menge, Einheit und Preis: `LV-Ausdruck-[PROJEKT_004].pdf` und `Angebot AN24-0305.pdf` stimmen vollständig überein (50 bzw. 274 Positionen, übereinstimmende LV-Summen), bei den vier anderen stimmen alle OZ und Mengen in gleicher Reihenfolge überein. Das misst den Leser, nicht die Qualität des LV; **Genauigkeit der Befunde nicht gemessen** (keine freigegebenen Labels).
+- **Umfrage über alle PDFs:** `make pdf-survey` (oder `uv run python scripts/pdf_survey.py`) gibt je Datei Seiten, Positionen, Titel, nicht lesbare Zeilen, Warnungen, Sekunden und Status aus und danach den Abgleich der sechs Paare. Nur Zahlen und Dateinamen, nie LV-Text. Die Ergebnisse stehen in [ADR 0012](docs/claude/adr/0012-f1-3-pdf-import.md).
+- **Grenzen:** Kein OCR. Die Erkennung ist eine Heuristik: Positionsgrenzen oder Texte können in fremden Layouts falsch zugeordnet sein, deshalb „unsicher“ und der Abgleich mit dem Original. Die Strukturierung durch ein Sprachmodell (Meilenstein 4) ist als Erweiterungspunkt `PdfStructuringFallback` benannt, aber nicht umgesetzt.
 
 ## Befunde bewerten
 

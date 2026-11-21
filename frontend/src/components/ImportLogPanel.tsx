@@ -14,16 +14,28 @@ function totalLabel(log: ImportLog): string {
   return formatCurrency(log.total_amount);
 }
 
+/** "Seite 3, Zeile 12:", "Seite 3:" (PDF) or "Zeile 12:" (other formats); empty without location. */
+function locationLabel(issue: ImportIssue): string {
+  const page = issue.page ?? null;
+  if (page !== null && issue.line !== null) return `Seite ${page}, Zeile ${issue.line}:`;
+  if (page !== null) return `Seite ${page}:`;
+  if (issue.line !== null) return `Zeile ${issue.line}:`;
+  return "";
+}
+
 function IssueList({ issues }: { issues: ImportIssue[] }) {
   return (
     <ul>
-      {issues.map((issue, index) => (
-        <li key={`${issue.line ?? "unbekannt"}-${index}`}>
-          {issue.line !== null && <span>Zeile {issue.line}: </span>}
-          {issue.item_number && <span>OZ {issue.item_number}: </span>}
-          {issue.message}
-        </li>
-      ))}
+      {issues.map((issue, index) => {
+        const location = locationLabel(issue);
+        return (
+          <li key={`${issue.page ?? "x"}-${issue.line ?? "unbekannt"}-${index}`}>
+            {location && <span>{location} </span>}
+            {issue.item_number && <span>OZ {issue.item_number}: </span>}
+            {issue.message}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -37,12 +49,20 @@ export function ImportLogPanel({ log, remarks }: Props) {
           <span className="step-label">Schritt 2 · Importprotokoll</span>
           <h2 id="import-log-title">Leistungsverzeichnis eingelesen</h2>
         </div>
-        {incomplete ? (
-          <span className="status-badge warning">Import unvollständig</span>
-        ) : (
-          <span className="status-badge success">Import abgeschlossen</span>
-        )}
+        <div className="finding-badges">
+          {log.uncertain && <span className="uncertain-badge">unsicher</span>}
+          {incomplete ? (
+            <span className="status-badge warning">Import unvollständig</span>
+          ) : (
+            <span className="status-badge success">Import abgeschlossen</span>
+          )}
+        </div>
       </div>
+      {log.uncertain && (
+        <p className="uncertain-note" role="note">
+          Aus PDF regelbasiert erkannt – Positionen, Mengen und Preise mit dem Original abgleichen.
+        </p>
+      )}
       <div className="metric-grid">
         <div className="metric">
           <span>Titel und Untertitel</span>

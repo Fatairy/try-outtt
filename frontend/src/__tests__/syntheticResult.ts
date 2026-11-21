@@ -214,6 +214,36 @@ export const syntheticExcelResult: AnalysisResult = {
   },
 };
 
+// SYNTHETIC PDF import: the same synthetic items with page numbers, marked uncertain ("unsicher").
+export const syntheticPdfResult: AnalysisResult = {
+  ...syntheticResult,
+  project: {
+    ...syntheticResult.project,
+    id: "synthetic-pdf-project",
+    filename: "synthetisch.pdf",
+    exchange_phase: null,
+    source_format: "pdf",
+    import_log: {
+      ...syntheticResult.project.import_log,
+      uncertain: true,
+      unreadable: [
+        { page: 3, line: 12, item_number: null, message: "Synthetische nicht lesbare Zeile." },
+        { page: 5, line: null, item_number: null, message: "Synthetische nicht lesbare Seite." },
+      ],
+      warnings: [
+        {
+          page: null,
+          line: null,
+          item_number: null,
+          message: "Synthetischer Hinweis: Die Struktur wurde regelbasiert erkannt.",
+        },
+      ],
+    },
+  },
+  items: syntheticResult.items.map((entry, index) => ({ ...entry, source_page: index + 1 })),
+  findings: syntheticResult.findings.map((entry) => ({ ...entry, uncertain: true })),
+};
+
 /**
  * SYNTHETIC: `count` generated findings for the pagination tests (not real BoQ data). They refer
  * to items of `syntheticResult`; severities cycle high, medium, low, so a third of them is high.

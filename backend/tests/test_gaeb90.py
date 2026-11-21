@@ -408,6 +408,36 @@ def test_a_duplicate_21_record_creates_a_second_item_with_a_unique_id():
     assert [item.short_text for item in document.items] == ["Erste", "Zweite"]
 
 
+def _duplicate_oz_records(declared_count: int) -> list[str]:
+    """Two 21 records with one raw OZ plus one with another: 3 items, 2 distinct raw OZ."""
+    first, second = b.raw_oz(1, 1, 1), b.raw_oz(1, 1, 2)
+    return [
+        b.header("83"),
+        b.item(first, "1.000", "m"),
+        b.short_text("Erste"),
+        b.item(first, "2.000", "m"),
+        b.short_text("Zweite"),
+        b.item(second, "3.000", "m"),
+        b.short_text("Dritte"),
+        b.total_record(None, declared_count),
+    ]
+
+
+def test_the_99_record_count_compares_distinct_raw_oz_not_item_records():
+    document = parse(_duplicate_oz_records(2), "lv.d83")
+    assert [item.id for item in document.items] == ["1.1.1", "1.1.1#2", "1.1.2"]
+    assert not any("Abschlusssatz" in issue.message for issue in document.import_log.warnings)
+
+
+def test_a_99_record_count_above_the_distinct_raw_oz_gives_a_warning_naming_the_numbers():
+    document = parse(_duplicate_oz_records(3), "lv.d83")
+    messages = [issue.message for issue in document.import_log.warnings]
+    assert (
+        "Der Abschlusssatz (99) nennt 3 Positionen, eingelesen wurden 2 verschiedene Nummern."
+        in messages
+    )
+
+
 def test_the_short_text_falls_back_to_the_first_line_of_the_long_text():
     oz = b.raw_oz(1, 1, 1)
     records = [

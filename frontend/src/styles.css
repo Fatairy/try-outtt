@@ -206,6 +206,9 @@ mark { background: #fff0a7; color: inherit; border-radius: 2px; }
 .type-badge { font-size: 10px; padding: 3px 6px; border-radius: 5px; background: #eef1ee; white-space: nowrap; }
 .type-badge.contingency { background: #fff0d9; }
 .type-badge.alternative { background: #e5eaf8; }
+.uncertain-badge { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 5px 9px; color: #7a4a00; background: #fdebc8; white-space: nowrap; }
+.uncertain-note { margin: 0 0 12px; font-size: 13px; color: #7a4a00; }
+.page-badge { display: block; margin-top: 4px; font-size: 10px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .incomplete-badge { display: inline-block; margin-left: 8px; font-size: 10px; padding: 2px 6px; border-radius: 5px; background: #fde7d9; color: var(--amber); white-space: nowrap; }
 .remarks { padding: 14px; margin-bottom: 16px; background: #edf5f1; border-radius: 8px; font-size: 13px; }
 .remarks p { margin: 8px 0 0; white-space: pre-wrap; }

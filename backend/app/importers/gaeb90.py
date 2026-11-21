@@ -251,6 +251,19 @@ class _Reader:
                 return node
         return None
 
+    def distinct_oz_count(self) -> int:
+        """Number of different raw OZ in the 21/23 records, the unit of the 99 record's count.
+
+        A raw OZ read twice is one number (the second item gets the id `oz#2`). An item without
+        a readable OZ is counted on its own: blank numbers are no duplicates of each other.
+        """
+        return len(
+            {
+                draft.raw_oz if draft.parts else f"?{index}"
+                for index, draft in enumerate(self.drafts)
+            }
+        )
+
     def end_text(self) -> None:
         """A structural record ends the active item text, note or contract text."""
         if self._note is not None:
@@ -714,7 +727,7 @@ def parse_gaeb90(data: bytes, filename: str) -> BoQDocument:
 
     log = build_import_log(reader.nodes, items, reader.unreadable, reader.warnings)
     if reader.end_record is not None:
-        _check_end_record(log, reader.end_record, len(items))
+        _check_end_record(log, reader.end_record, reader.distinct_oz_count())
     return BoQDocument(
         nodes=reader.nodes,
         items=items,
@@ -770,7 +783,7 @@ def _missing_fields(reader: _Reader, exchange_phase: str | None) -> list[Missing
     return [name for name in order if name in missing]
 
 
-def _check_end_record(log, record: _Record, item_count: int) -> None:
+def _check_end_record(log, record: _Record, distinct_oz_count: int) -> None:
     line = record.line
     total_field, count_field = line[2:14], line[69:74]
     if total_field.isascii() and total_field.isdigit() and int(total_field) != 0:
@@ -785,13 +798,17 @@ def _check_end_record(log, record: _Record, item_count: int) -> None:
                     ),
                 )
             )
-    if count_field.isascii() and count_field.isdigit() and int(count_field) != item_count:
+    if (
+        count_field.isascii()
+        and count_field.isdigit()
+        and int(count_field) != distinct_oz_count
+    ):
         log.warnings.append(
             ImportIssue(
                 line=record.number,
                 message=(
                     f"Der Abschlusssatz (99) nennt {int(count_field)} Positionen, "
-                    f"eingelesen wurden {item_count}."
+                    f"eingelesen wurden {distinct_oz_count} verschiedene Nummern."
                 ),
             )
         )

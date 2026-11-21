@@ -2,10 +2,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { syntheticExcelPreview, syntheticExcelResult, syntheticResult } from "./syntheticResult";
+import {
+  syntheticExcelPreview,
+  syntheticExcelResult,
+  syntheticPdfResult,
+  syntheticResult,
+} from "./syntheticResult";
 
 const fetchMock = vi.fn();
-const FILE_LABEL = "GAEB-, GAEB-90- oder Excel-Datei auswählen";
+const FILE_LABEL = "GAEB-, GAEB-90-, Excel- oder PDF-Datei auswählen";
 const EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -426,22 +431,75 @@ describe("App with Excel import", () => {
     await screen.findByText("Excel · Blatt „LV“");
   }
 
-  it("names Excel in the upload form and in the footer", () => {
+  it("names Excel and PDF in the upload form and in the footer", () => {
     render(<App />);
-    expect(screen.getByText("Schritt 1 · GAEB DA XML, GAEB 90 oder Excel")).toBeInTheDocument();
+    expect(
+      screen.getByText("Schritt 1 · GAEB DA XML, GAEB 90, Excel oder PDF"),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "X81, X83, X84, X86, GAEB 90 (D83, D84, D86) oder Excel (.xlsx) · maximal 25 MB · lokale Verarbeitung",
+        "X81, X83, X84, X86, GAEB 90 (D83, D84, D86), Excel (.xlsx) oder PDF mit Textebene (Ergebnis unsicher) · maximal 25 MB · lokale Verarbeitung",
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(FILE_LABEL)).toHaveAttribute(
       "accept",
-      ".xml,.x81,.x83,.x84,.x86,.d83,.d84,.d86,.xlsx,.xlsm",
+      ".xml,.x81,.x83,.x84,.x86,.d83,.d84,.d86,.xlsx,.xlsm,.pdf",
     );
     expect(
-      screen.getByText("Import GAEB XML und Excel · formale Regelprüfung R01–R10"),
+      screen.getByText("Import GAEB XML, GAEB 90, Excel und PDF · formale Regelprüfung R01–R10"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Milestone 1/)).toBeNull();
+  });
+
+  async function importPdf() {
+    fetchMock.mockResolvedValueOnce(jsonResponse(syntheticPdfResult));
+    render(<App />);
+    const input = screen.getByLabelText(FILE_LABEL) as HTMLInputElement;
+    await userEvent.upload(input, new File(["%PDF-1.4"], "synthetisch.pdf", { type: "application/pdf" }));
+    await userEvent.click(screen.getByRole("button", { name: "Importieren und prüfen" }));
+    await screen.findByText("PDF (unsicher)");
+  }
+
+  it("imports a PDF directly (no Excel preview) and marks it as uncertain everywhere", async () => {
+    await importPdf();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((fetchMock.mock.calls[0] as [string])[0]).toBe("/api/projects");
+    // Project strip, import log badge and one badge per finding card.
+    expect(screen.getByText("synthetisch.pdf")).toBeInTheDocument();
+    expect(screen.getAllByText("unsicher")).toHaveLength(1 + syntheticPdfResult.findings.length);
+    expect(
+      screen.getByText(
+        "Aus PDF regelbasiert erkannt – Positionen, Mengen und Preise mit dem Original abgleichen.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Seite 3, Zeile 12:")).toBeInTheDocument();
+    expect(metric("Positionen")).toHaveTextContent("5");
+  });
+
+  it("jumps from a PDF finding to the item with its page and the highlighted quote", async () => {
+    await importPdf();
+    await userEvent.click(
+      within(findingCard("f1")).getByRole("button", { name: /Position und Textstelle anzeigen/ }),
+    );
+    const row = document.getElementById("position-01.01.0010") as HTMLElement;
+    expect(row).toHaveClass("focused-row");
+    expect(within(row).getByText("Seite 2")).toBeInTheDocument();
+    expect(row.querySelector("mark")).toHaveTextContent("Aushub Boden");
+  });
+
+  it("shows a German refusal of a PDF and keeps the previous result", async () => {
+    await importSyntheticResult();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        { detail: "Die PDF-Datei enthält keine Textebene (vermutlich ein Scan)." },
+        422,
+      ),
+    );
+    const input = screen.getByLabelText(FILE_LABEL) as HTMLInputElement;
+    await userEvent.upload(input, new File(["%PDF-1.4"], "scan.pdf", { type: "application/pdf" }));
+    await userEvent.click(screen.getByRole("button", { name: "Importieren und prüfen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("keine Textebene");
+    expect(screen.getByText("synthetisch.x83")).toBeInTheDocument();
   });
 
   it("previews an .xlsx first, then imports it with the confirmed mapping", async () => {

@@ -12,9 +12,22 @@ Keep this file current: every milestone updates the tables below, [CHANGELOG.md]
 | 4 | Checks L01-L06 and N01-N08 by language model (title by title, parallel, cache) | **next** |
 | 5 | Risk score, aggregation, risk report (PDF, Excel), bidder questions | open |
 | 6 | What-if scenarios | open |
-| 7 | PDF import, price reference | open |
+| 7 | PDF import, price reference | PDF implementation on hold on `codex/pdf-upload-wip`, unmerged into main; model structuring and price reference open |
 
 No step starts before the previous one runs and is tested.
+
+## F1.3 PDF package (authorized exception to the work order)
+
+Status: on hold by user request; implementation snapshot on `codex/pdf-upload-wip`, not merged into `main`. Final backend review and merge are pending. [Package plan](plans/f1-3-pdf-import.md), [ADR 0012](adr/0012-f1-3-pdf-import.md).
+
+- Text-layer PDF upload, conservative layout recognition, page/line evidence, German errors and partial results: done.
+- PDF source, import log and every finding marked "unsicher"; backward-compatible model fields: done.
+- Synthetic parser/API tests, six paired PDF/GAEB comparisons, all-34-PDF smoke sweep, frontend tests and browser trial: done.
+- Resume review: preserve ungrouped German prices and negative quantities; five API regressions confirmed failing before the fix and passing after it. Remove newly copied private source total from code/docs: done.
+- Verification before pause: 857 backend tests, 130 frontend tests, production build and 5 e2e tests pass. All 44 original file hashes match the manifest; price catalogue and safe summary are byte-identical after re-extraction.
+- Evaluation remains 91 selected items, 0 approved labels, `evaluation_ready=false`; PDF/source equality checks import fidelity, not defect accuracy.
+
+Milestone 4 remains next. No OCR, relative-OZ support, model fallback, risk/report/scenario or price-reference feature was added.
 
 ## Milestone 3 tasks (approved plan, [ADR 0008](adr/0008-excel-import-mapping.md))
 
@@ -61,7 +74,7 @@ Results at hand-over: 261 backend tests (pytest) and 42 frontend tests (vitest) 
 
 ## Open points for the next milestones
 
-- Evaluation: no reviewer is named yet, so `data/ground_truth.json` has 0 approved labels and accuracy is "nicht gemessen". The 41 D86 items need a GAEB 90 importer before they count.
+- Evaluation: no reviewer is named yet, so `data/ground_truth.json` has 0 approved labels and accuracy is "nicht gemessen". The 41 D86 items are now readable through F1.4, but remain unscored without approved labels.
 - R07/R08/R09 are exact inside buckets of up to 300 items and approximate above that ([ADR 0007](adr/0007-similarity-number-signature-buckets.md)).
 - R06 only knows the two catalogue examples; more trades are added in `backend/app/rules/config/r06_unit_fit.json` once the construction side names them.
 - R09 and R10 are only shown on the synthetic priced fixture, because the real X83 files are unpriced.

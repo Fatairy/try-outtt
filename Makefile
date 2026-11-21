@@ -1,4 +1,4 @@
-.PHONY: dev install test e2e evaluate excel-sample
+.PHONY: dev install test e2e evaluate excel-sample pdf-survey
 
 # One command to start backend (port 8000) and frontend (port 5173).
 dev:
@@ -31,3 +31,8 @@ evaluate:
 #   uv run python scripts/make_excel_sample.py "Challenge A Dataset/<file>.x83"
 excel-sample:
 	uv run python scripts/make_excel_sample.py
+
+# Survey of the PDF import over all PDFs of the dataset: items, unreadable lines, supported layout
+# and the agreement with the GAEB files of the same bills of quantities. Counts only, no BoQ text.
+pdf-survey:
+	uv run python scripts/pdf_survey.py

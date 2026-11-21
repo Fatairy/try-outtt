@@ -203,7 +203,14 @@ export function BoqExplorer({ nodes, items, focusItemId, focusQuote }: Props) {
                     className={isFocused ? "focused-row" : undefined}
                     tabIndex={isFocused ? 0 : undefined}
                   >
-                    <td className="oz-cell">{item.oz}</td>
+                    <td className="oz-cell">
+                      {item.oz}
+                      {item.source_page != null && (
+                        <span className="page-badge" title="Seite im PDF">
+                          Seite {item.source_page}
+                        </span>
+                      )}
+                    </td>
                     <td className="description-cell">
                       <strong>
                         <HighlightedText

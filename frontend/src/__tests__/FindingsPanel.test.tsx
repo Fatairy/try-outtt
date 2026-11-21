@@ -8,6 +8,7 @@ import {
   syntheticDuplicateFinding,
   syntheticLumpSumFinding,
   syntheticManyFindings,
+  syntheticPdfResult,
   syntheticResult,
 } from "./syntheticResult";
 
@@ -27,6 +28,30 @@ function renderPanel(overrides: Partial<Parameters<typeof FindingsPanel>[0]> = {
   );
   return { onJump, onReview };
 }
+
+describe("FindingsPanel uncertain findings (PDF import)", () => {
+  it("shows the badge 'unsicher' only on findings of an uncertain import", () => {
+    renderPanel({ findings: syntheticPdfResult.findings });
+    expect(screen.getAllByText("unsicher")).toHaveLength(syntheticPdfResult.findings.length);
+    const card = cardOf("f1");
+    expect(within(card).getByText("unsicher")).toBeInTheDocument();
+  });
+
+  it("shows no badge for certain findings", () => {
+    renderPanel();
+    expect(screen.queryByText("unsicher")).toBeNull();
+  });
+
+  it("marks exactly the uncertain finding in a mixed list", () => {
+    const findings = syntheticResult.findings.map((entry) =>
+      entry.id === "f2" ? { ...entry, uncertain: true } : entry,
+    );
+    renderPanel({ findings });
+    expect(screen.getAllByText("unsicher")).toHaveLength(1);
+    expect(within(cardOf("f2")).getByText("unsicher")).toBeInTheDocument();
+    expect(within(cardOf("f1")).queryByText("unsicher")).toBeNull();
+  });
+});
 
 function review(status: FindingReview["status"], comment = ""): FindingReview {
   return { status, comment, updated_at: "2026-01-01T00:00:00Z" };

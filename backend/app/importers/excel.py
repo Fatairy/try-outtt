@@ -33,7 +33,7 @@ from ..schemas import (
 )
 from .common import build_import_log, shorten, single_line, unique_id
 from .errors import ImportError_
-from .numbers import parse_decimal
+from .numbers import THOUSANDS_AND_DECIMAL, THOUSANDS_ONLY, parse_decimal
 
 logger = logging.getLogger("boq.excel")
 
@@ -48,8 +48,6 @@ PROBLEM_INVALID = "ungültig"
 PROBLEM_AMBIGUOUS = "mehrdeutig"
 
 _CURRENCY_SUFFIXES = ("€", "EUR")
-_THOUSANDS_ONLY = re.compile(r"^-?[1-9]\d{0,2}(?:\.\d{3})+$")
-_THOUSANDS_AND_DECIMAL = re.compile(r"^-?[1-9]\d{0,2}(?:\.\d{3})+,\d+$")
 
 
 def cell_text(value: object) -> str:
@@ -107,12 +105,12 @@ def cell_decimal(value: object) -> tuple[Decimal | None, str | None, str | None]
     cleaned = _clean_number_text(raw)
     ambiguous = False
     if "." in cleaned and "," in cleaned:
-        if not _THOUSANDS_AND_DECIMAL.match(cleaned):
+        if not THOUSANDS_AND_DECIMAL.match(cleaned):
             return None, raw, PROBLEM_INVALID
         cleaned = cleaned.replace(".", "")
     elif "," in cleaned:
         pass
-    elif "." in cleaned and _THOUSANDS_ONLY.match(cleaned):
+    elif "." in cleaned and THOUSANDS_ONLY.match(cleaned):
         cleaned = cleaned.replace(".", "")
         ambiguous = True
     try:

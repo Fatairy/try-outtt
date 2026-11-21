@@ -73,6 +73,21 @@ All rows have zero annotations and zero attachments. “Text characters” is py
 | Leistungsverzeichnis.pdf | 71 | 139,395 |
 | Leistungsverzeichnis_leer.pdf | 78 | 187,874 |
 
+## PDF/source pairs (added with the F1.3 PDF import)
+
+Six PDFs are the same bill of quantities as a GAEB file of the dataset. They were found by matching the OZ at the start of PDF lines with the OZ of the GAEB files and confirmed by the item counts. They are reference data for the PDF reader (OZ, quantity, unit, price), not defect labels. `501-24-01_GAEB-XML_sas.x83` has no PDF pair; `LV-Schachtbauwerk.pdf` shares only 28 OZ with another project and has no full pair.
+
+| PDF | GAEB file of the same LV | Items | Priced |
+| --- | --- | ---: | --- |
+| LV-Ausdruck-[PROJEKT_004].pdf | GAEB-[PROJEKT_004].X83 | 50 | no (both) |
+| Angebot AN24-0305.pdf | Angebot AN24-0305.D84 | 274 | yes (both); totals match |
+| Leistungsverzeichnis.pdf | Angebot AN24-0305.D84 | 274 | PDF no, D84 yes |
+| HEM2301-2_Gesamt-LV.pdf | 8209.003_Leistungsverzeichnis_leer.X83 | 159 | no (both) |
+| Leistungsverzeichnis_leer.pdf | [NUMMER_001]_leer.X83 | 248 | no (both) |
+| Abgabe LV.pdf | [NUMMER_001]_leer.X83 | 248 | PDF yes (three-decimal EP), X83 no |
+
+Result of the PDF import against these pairs, and the survey of all 34 PDFs (all have a text layer; three of the 34 are refused as an unsupported layout): [ADR 0012](claude/adr/0012-f1-3-pdf-import.md), `make pdf-survey`.
+
 ## Limits of the conclusion
 
 The text/structure audit covers every PDF page; visual review is sampled, rather than a manual construction-domain assessment of every item on all 836 pages. Flattened graphical marks or implicit judgments without label language cannot be categorically ruled out by keyword searches. No such evidence appeared in the sampled pages or the complete annotation/attachment scan. A contractor price or a tender quantity is an observed source value; it does not itself establish whether the item is correct or defective. Real defects can only become ground truth after a documented reviewer decision.

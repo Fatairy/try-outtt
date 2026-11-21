@@ -274,7 +274,7 @@ export default function App() {
       </main>
 
       <footer>
-        <span>Import GAEB XML und Excel · formale Regelprüfung R01–R10</span>
+        <span>Import GAEB XML, GAEB 90, Excel und PDF · formale Regelprüfung R01–R10</span>
         <span>Keine Übertragung an ein Sprachmodell in dieser Version.</span>
       </footer>
     </div>

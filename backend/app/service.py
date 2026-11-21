@@ -10,7 +10,14 @@ from pathlib import Path, PurePosixPath
 
 from .config import get_settings
 from .database import Store
-from .importers import ImportError_, parse_excel, parse_gaeb90, parse_gaeb_xml, preview_excel
+from .importers import (
+    ImportError_,
+    parse_excel,
+    parse_gaeb90,
+    parse_gaeb_xml,
+    parse_pdf,
+    preview_excel,
+)
 from .importers.common import shorten
 from .rules import run_rules
 from .schemas import (
@@ -30,7 +37,8 @@ logger = logging.getLogger("boq.service")
 GAEB_EXTENSIONS = (".x81", ".x83", ".x84", ".x86", ".xml")
 GAEB90_EXTENSIONS = (".d83", ".d84", ".d86")
 EXCEL_EXTENSIONS = (".xlsx", ".xlsm")
-ALLOWED_EXTENSIONS = GAEB_EXTENSIONS + GAEB90_EXTENSIONS + EXCEL_EXTENSIONS
+PDF_EXTENSIONS = (".pdf",)
+ALLOWED_EXTENSIONS = GAEB_EXTENSIONS + GAEB90_EXTENSIONS + EXCEL_EXTENSIONS + PDF_EXTENSIONS
 # GAEB 2000 (.p81 ... .p86, also written .p8x); the dataset has no sample of it.
 GAEB2000_EXTENSION = re.compile(r"^\.p8[0-9x]$")
 GAEB2000_MESSAGE = (
@@ -101,8 +109,8 @@ def _check_upload(filename: str | None, data: bytes) -> tuple[str, str]:
     if extension not in ALLOWED_EXTENSIONS:
         raise ImportError_(
             "Dieses Dateiformat wird nicht unterstützt. Bitte eine GAEB-DA-XML-Datei "
-            "(.x81, .x83, .x84, .x86 oder .xml), eine GAEB-90-Datei (.d83, .d84, .d86) "
-            "oder eine Excel-Datei (.xlsx, .xlsm) hochladen."
+            "(.x81, .x83, .x84, .x86 oder .xml), eine GAEB-90-Datei (.d83, .d84, .d86), "
+            "eine Excel-Datei (.xlsx, .xlsm) oder eine PDF-Datei mit Textebene (.pdf) hochladen."
         )
     return name, extension
 
@@ -173,6 +181,8 @@ def analyse_upload(
         document = parse_excel(data, name, mapping)
     elif extension in GAEB90_EXTENSIONS:
         document = parse_gaeb90(data, name)
+    elif extension in PDF_EXTENSIONS:
+        document = parse_pdf(data, name)
     else:
         document = parse_gaeb_xml(data, name)
     parsed = time.perf_counter()
@@ -193,6 +203,9 @@ def analyse_upload(
         )
     )
     finished = time.perf_counter()
+    if document.import_log.uncertain:
+        # The structure was only guessed (PDF): every finding built on it is "unsicher" too.
+        findings = [finding.model_copy(update={"uncertain": True}) for finding in findings]
 
     # A copy: the parsed document is never mutated, so a cached or reused document stays clean.
     import_log = document.import_log.model_copy(deep=True)

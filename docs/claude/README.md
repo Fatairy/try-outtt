@@ -10,9 +10,10 @@ Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requ
 - Milestone 3 (Excel import with automatic column detection and manual mapping): done, see the Milestone 3 entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0008](adr/0008-excel-import-mapping.md).
 - Milestones 1-3: gap closure and hardening done, see the entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0010](adr/0010-gap-closure-m1-m3.md).
 - F1.4: GAEB 90 import (D83/D84/D86) and findings-list hardening done, see the entry in [CHANGELOG.md](CHANGELOG.md), [ADR 0008-gaeb90](adr/0008-gaeb90-import.md) and [ADR 0011](adr/0011-f1-4-gaeb90-import-decisions.md).
+- **F1.3 is on hold at the user's request.** The PDF snapshot is saved on `codex/pdf-upload-wip` and is not merged into `main`; [package plan](plans/f1-3-pdf-import.md). Added ahead of the CLAUDE.md work order at the user's request, see the entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0012](adr/0012-f1-3-pdf-import.md).
 - Next is still milestone 4 (checks L01-L06 and N01-N08 by language model). Update [plan.md](plan.md), [CHANGELOG.md](CHANGELOG.md) and the ADRs when you finish it.
 - Label status: 91 selected items, 0 approved labels, `evaluation_ready=false`. **Accuracy is "nicht gemessen"** until a reviewer approves labels in `data/ground_truth.json`. The 41 D86 items are readable coverage since the GAEB 90 import (F1.4, [ADR 0008-gaeb90](adr/0008-gaeb90-import.md)); they are still not scored.
-- At hand-over: 399 backend tests (pytest) and 76 frontend tests (vitest) are green.
+- Latest verification (21 November 2026): 857 backend tests (pytest), 130 frontend tests (vitest), production build and 5 browser e2e trials green. Codex resumed Claude's stopped F1.3 package and fixed two numeric-import bugs. Frontend review approved; backend review identified those bugs, but final backend sign-off is still pending. The user paused completion and merging into main.
 
 ## Commands
 
@@ -51,6 +52,7 @@ Upload-test addition (21 November 2026): [XML/Excel test guide](../upload_test_d
 | [0006](adr/0006-rule-registry-and-isolation.md) | Rule registry, per-rule error isolation, logs without BoQ content |
 | [0007](adr/0007-similarity-number-signature-buckets.md) | Number-signature buckets for similarity; bounded pair generation |
 | [0008](adr/0008-excel-import-mapping.md) | Excel import: stateless preview and re-send, hierarchy from OZ prefixes, eight accepted defaults |
+| [0012](adr/0012-f1-3-pdf-import.md) | PDF import (F1.3): rule-based pdfplumber reader, structure from the document's numbering, everything marked unsicher, LLM fallback only as extension point |
 | [0008-gaeb90](adr/0008-gaeb90-import.md) | GAEB 90 import (D83/D84/D86): verified record layout, encoding heuristic, rule applicability for D84, R07 clusters, paginated findings list |
 
 ## History

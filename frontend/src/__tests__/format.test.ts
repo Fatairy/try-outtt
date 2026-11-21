@@ -40,6 +40,29 @@ describe("format", () => {
   });
 });
 
+describe("formatSource for PDF", () => {
+  it("marks the PDF import as uncertain", () => {
+    const pdf: Project = {
+      id: "p",
+      filename: "lv.pdf",
+      exchange_phase: null,
+      source_format: "pdf",
+      source_sha256: "0".repeat(64),
+      created_at: "2026-01-01T00:00:00Z",
+      import_log: {
+        title_count: 0,
+        item_count: 0,
+        total_amount: null,
+        total_status: "unpriced",
+        unreadable: [],
+        warnings: [],
+      },
+      preliminary_remarks: [],
+    };
+    expect(formatSource(pdf)).toBe("PDF (unsicher)");
+  });
+});
+
 describe("formatSource", () => {
   const base: Project = {
     id: "p",

@@ -63,6 +63,8 @@ class BoQNode(BaseModel):
     total_price: Decimal | None = None
     source_id: str | None = None
     source_line: int | None = None
+    # PDF imports: page of the source line (1-based).
+    source_page: int | None = None
     source_quote: str = ""
 
 
@@ -81,6 +83,7 @@ class Item(BaseModel):
     lump_sum: bool = False
     source_id: str | None = None
     source_line: int | None = None
+    source_page: int | None = None
     source_quote: str = ""
     quantity_text: str | None = None
     unit_text: str | None = None
@@ -103,9 +106,13 @@ class Finding(BaseModel):
     value_share: Decimal | None = None
     action: Action = Action.BIDDER_QUESTION
     confidence: Decimal | None = None
+    # True for every finding of an import whose structure was only guessed (PDF): "unsicher".
+    uncertain: bool = False
 
 
 class ImportIssue(BaseModel):
+    # PDF imports: page of the issue (1-based); `line` is then the line on that page.
+    page: int | None = None
     line: int | None = None
     item_number: str | None = None
     message: str
@@ -118,6 +125,8 @@ class ImportLog(BaseModel):
     total_status: Literal["priced", "unpriced", "partial"] = "unpriced"
     unreadable: list[ImportIssue] = Field(default_factory=list)
     warnings: list[ImportIssue] = Field(default_factory=list)
+    # True if the structure was recognised by rules from a PDF text layer: "unsicher".
+    uncertain: bool = False
 
 
 class ExcelMapping(BaseModel):
@@ -157,7 +166,7 @@ class Project(BaseModel):
     id: str
     filename: str
     exchange_phase: str | None = None
-    source_format: Literal["gaeb_xml", "excel", "gaeb90"] = "gaeb_xml"
+    source_format: Literal["gaeb_xml", "excel", "gaeb90", "pdf"] = "gaeb_xml"
     excel_mapping: ExcelMapping | None = None
     source_sha256: str
     created_at: datetime
@@ -173,7 +182,7 @@ class BoQDocument(BaseModel):
     items: list[Item]
     import_log: ImportLog
     exchange_phase: str | None = None
-    source_format: Literal["gaeb_xml", "excel", "gaeb90"] = "gaeb_xml"
+    source_format: Literal["gaeb_xml", "excel", "gaeb90", "pdf"] = "gaeb_xml"
     excel_mapping: ExcelMapping | None = None
     preliminary_remarks: list[str] = Field(default_factory=list)
     # Fields the file format does not carry (GAEB 90 D84): rules that need them are skipped.

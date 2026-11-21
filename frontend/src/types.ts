@@ -12,6 +12,8 @@ export interface BoQNode {
   total_price: Decimal | null;
   source_id: string | null;
   source_line: number | null;
+  /** PDF imports: page of the source line (1-based). */
+  source_page?: number | null;
 }
 
 export interface Item {
@@ -29,6 +31,8 @@ export interface Item {
   lump_sum?: boolean;
   source_id: string | null;
   source_line: number | null;
+  /** PDF imports: page of the source line (1-based). */
+  source_page?: number | null;
   /** A damaged or truncated file may have cut this position off; its findings say so. */
   possibly_incomplete?: boolean;
 }
@@ -46,9 +50,13 @@ export interface Finding {
   value_share: Decimal | null;
   action: "bidder_question" | "notice_of_concern" | "risk_markup" | "change_order_note" | "none";
   confidence: Decimal | null;
+  /** True for every finding of an import whose structure was only guessed (PDF): "unsicher". */
+  uncertain?: boolean;
 }
 
 export interface ImportIssue {
+  /** PDF imports: page of the issue (1-based); `line` is then the line on that page. */
+  page?: number | null;
   line: number | null;
   item_number: string | null;
   message: string;
@@ -61,6 +69,8 @@ export interface ImportLog {
   total_status: "priced" | "unpriced" | "partial";
   unreadable: ImportIssue[];
   warnings: ImportIssue[];
+  /** True if the structure was recognised by rules from a PDF text layer: "unsicher". */
+  uncertain?: boolean;
 }
 
 export type ExcelField =
@@ -100,7 +110,7 @@ export interface Project {
   id: string;
   filename: string;
   exchange_phase: string | null;
-  source_format?: "gaeb_xml" | "excel" | "gaeb90";
+  source_format?: "gaeb_xml" | "excel" | "gaeb90" | "pdf";
   excel_mapping?: ExcelMapping | null;
   source_sha256: string;
   created_at: string;

@@ -4,6 +4,7 @@ import {
   BACKEND_URL,
   LV24069_D86,
   PROJEKT_004,
+  PROJEKT_004_PDF,
   SKIP_REASON,
   datasetFile,
   excelSamplePath,
@@ -142,6 +143,58 @@ test.describe("Upload bis Befundliste", () => {
       .getByRole("button", { name: /Position und Textstelle anzeigen/ })
       .click();
     await expect(page.locator("tr.focused-row")).toBeVisible();
+  });
+
+  test("PDF: Import unsicher, Befunde, Sprung zur Textstelle mit Seitenangabe", async ({ page }) => {
+    const pdf = datasetFile(PROJEKT_004_PDF);
+    test.skip(pdf === null, SKIP_REASON);
+
+    await page.goto("/");
+    await expect(page.getByText("Schritt 1 · GAEB DA XML, GAEB 90, Excel oder PDF")).toBeVisible();
+    await chooseFile(page, pdf!);
+    const [uploadResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" && new URL(response.url()).pathname === "/api/projects",
+      ),
+      page.getByRole("button", { name: IMPORT_BUTTON }).click(),
+    ]);
+    expect(uploadResponse.status()).toBe(200);
+    const body = (await uploadResponse.json()) as { findings: unknown[] };
+    // The number of findings is read from the response: no rule counts are hard-coded here.
+    const findingCount = body.findings.length;
+
+    // Quelle und Importprotokoll sind als unsicher gekennzeichnet (F1.3)
+    await expect(page.getByText("PDF (unsicher)")).toBeVisible();
+    await expect(page.locator(".import-log .uncertain-badge")).toHaveText("unsicher");
+    await expect(
+      page.getByText("Aus PDF regelbasiert erkannt – Positionen, Mengen und Preise mit dem Original abgleichen."),
+    ).toBeVisible();
+    await expect(page.getByText(/^PDF-Import: Die Struktur wurde regelbasiert/)).toBeVisible();
+    await expect(metric(page, "Positionen")).toHaveText("50");
+    await expect(metric(page, "Titel und Untertitel")).toHaveText("4");
+    await expect(metric(page, "LV-Summe")).toHaveText("nicht bepreist");
+
+    // Befundliste: jeder Befund ist unsicher
+    await expect(page.getByRole("button", { name: `Prüfungsergebnisse ${findingCount}` })).toBeVisible();
+    if (findingCount === 0) {
+      await expect(page.getByText("Keine Befunde")).toBeVisible();
+      return;
+    }
+    const shown = Math.min(findingCount, PAGE_SIZE);
+    await expect(page.locator(FINDING_CARDS)).toHaveCount(shown);
+    await expect(page.locator(`${FINDING_CARDS} .uncertain-badge`)).toHaveCount(shown);
+
+    // Sprung zur Position mit Seitenangabe und hervorgehobener Textstelle (F2.4)
+    const firstCard = page.locator(FINDING_CARDS).first();
+    const quote = normalize((await firstCard.locator("blockquote").innerText()).replace(/^„|“$/g, ""));
+    await firstCard.getByRole("button", { name: /Position und Textstelle anzeigen/ }).click();
+    const focusedRow = page.locator("tr.focused-row");
+    await expect(focusedRow).toBeVisible();
+    await expect(focusedRow.getByText(/^Seite \d+$/)).toBeVisible();
+    const mark = focusedRow.locator("mark").first();
+    await expect(mark).toBeVisible();
+    expect(normalize(await mark.innerText())).toBe(quote);
   });
 
   test("Excel: Spaltenzuordnung bestätigen und importieren", async ({ page }) => {

@@ -113,6 +113,14 @@ function FindingCard({ finding, review, onReview, onJump }: CardProps) {
           <strong>{checkNames[finding.check_id] ?? "Prüfung"}</strong>
         </div>
         <div className="finding-badges">
+          {finding.uncertain && (
+            <span
+              className="uncertain-badge"
+              title="Der Befund beruht auf einem PDF-Import, dessen Struktur nur regelbasiert erkannt wurde."
+            >
+              unsicher
+            </span>
+          )}
           <span className={`review-badge ${status}`}>{reviewLabels[status]}</span>
           <span className={`severity-badge ${finding.severity}`}>
             {severityLabels[finding.severity]}

@@ -28,6 +28,13 @@ D86_STBA = "StBALV23040.D86"
 D86_LV24069 = "[ORT_024] LV24069.D86"
 REAL_GAEB90_FILES = (D83_8209, D84_ANGEBOT, D84_STBA, D86_STBA, D86_LV24069)
 
+PDF_PROJEKT_004 = "LV-Ausdruck-[PROJEKT_004].pdf"
+PDF_ANGEBOT = "Angebot AN24-0305.pdf"
+PDF_LV = "Leistungsverzeichnis.pdf"
+PDF_LV_LEER = "Leistungsverzeichnis_leer.pdf"
+PDF_ABGABE = "Abgabe LV.pdf"
+PDF_HEM = "HEM2301-2_Gesamt-LV.pdf"
+
 
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):

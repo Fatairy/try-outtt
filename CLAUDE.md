@@ -26,7 +26,8 @@ an audience.
 - Challenge_A_Requirements_EN_AR.pages: original source requirements; Markdown is extracted from its visible English body.
 
 ## Current readiness
-- This setup contains documentation, data references, a local extraction utility and OpenCode configuration; the application is not implemented yet.
+- PDF work is on hold at the user's request, saved on `codex/pdf-upload-wip` and unmerged into `main`. Final backend sign-off and a merge decision are pending.
+- Milestones 1-3 run end to end: GAEB XML/90 and Excel import, rules R01-R10, findings review, and the interim PDF text-layer importer. Current state and verification: docs/claude/README.md; next is milestone 4.
 - data/derived/price_catalogue/: 720 extracted project-price rows (381 ready, 339 need review). Missing valuation dates remain null.
 - data/external/: 7 historical/change observations, 5 documented case seeds and 21 material/planning price references; see docs/external_data_report.md for source types and limits.
 - External case-to-check mappings are provisional, not approved ground truth for the original BoQs. Public material/planning prices must not be treated as complete installed-work unit prices.
@@ -39,7 +40,7 @@ an audience.
 - No Excel sample or single XML with 2,000+ items is supplied. Largest supplied XML has 296 items.
 - The five Dxx files are readable GAEB 1990 records. D84/D86 prices are source values, not defect labels.
 - The X83 inputs are unpriced. Preserve absent prices as unknown; do not report them as zero-price defects.
-- First implement the narrow real-file parser flow with focused rule fixtures. The primary ground truth must use the reviewed real-data subset; synthetic unit tests and load fixtures stay separate.
+- Preserve the implemented real-file parser flow and focused rule fixtures. The primary ground truth must use the reviewed real-data subset; synthetic unit tests and load fixtures stay separate.
 - The user-directed subset plan supersedes the extracted source proposal for a 150-item/25-planted-error primary benchmark. Never mutate originals or invent 25 real defects.
 - Use approved item/check or title/document-scope judgments only. Unreviewed and uncertain scopes are excluded from metrics, not treated as negative examples.
 - All subset splits are unassigned until grouped by project/related formats and frozen. Exclude evaluation-project prices and duplicates from its price-reference matching pool.
@@ -56,7 +57,7 @@ an audience.
 5. Risk score, aggregation, risk report (PDF, Excel), bidder questions
 6. What-if scenarios
 7. PDF import, price reference
-No step starts before the previous one runs and is tested.
+No step starts before the previous one runs and is tested. The user explicitly authorized F1.4 (GAEB 90) and the interim F1.3 PDF importer ahead of this order; see docs/claude/adr/0012-f1-3-pdf-import.md. This exception does not advance milestones 4-6 or price reference.
  
 ## Technology
 - Backend: Python, FastAPI, SQLite, lxml, openpyxl, pdfplumber, Pydantic

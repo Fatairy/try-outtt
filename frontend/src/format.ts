@@ -58,8 +58,9 @@ export function formatGaeb90Phase(phase: string | null): string {
   return /^\d+$/.test(phase) ? `GAEB 90 · D${phase}` : `GAEB 90 · ${phase}`;
 }
 
-/** "Excel · Blatt „LV“" for Excel, "GAEB 90 · D86" for GAEB 90, the exchange phase for GAEB XML. */
+/** "Excel · Blatt „LV“", "GAEB 90 · D86", "PDF (unsicher)" or the exchange phase for GAEB XML. */
 export function formatSource(project: Project): string {
+  if (project.source_format === "pdf") return "PDF (unsicher)";
   if (project.source_format === "gaeb90") return formatGaeb90Phase(project.exchange_phase);
   if (project.source_format === "excel" && project.excel_mapping) {
     return `Excel · Blatt „${project.excel_mapping.sheet}“`;
