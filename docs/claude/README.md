@@ -10,7 +10,9 @@ Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requ
 - Milestone 3 (Excel import with automatic column detection and manual mapping): done, see the Milestone 3 entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0008](adr/0008-excel-import-mapping.md).
 - Milestones 1-3: gap closure and hardening done, see the entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0010](adr/0010-gap-closure-m1-m3.md).
 - F1.4: GAEB 90 import (D83/D84/D86) and findings-list hardening done, see the entry in [CHANGELOG.md](CHANGELOG.md), [ADR 0008-gaeb90](adr/0008-gaeb90-import.md) and [ADR 0011](adr/0011-f1-4-gaeb90-import-decisions.md).
-- Next is still milestone 4 (checks L01-L06 and N01-N08 by language model). Update [plan.md](plan.md), [CHANGELOG.md](CHANGELOG.md) and the ADRs when you finish it.
+- Latest requested work package: [BoQ pricing build plan](plans/pricing-build-plan.md), covering median-based lower/recommended/upper estimates, scraping/SQL, inflation, company margin/risk, project/client details and three independent team workstreams. Planning only; no pricing implementation is included in this commit.
+- The original next milestone 4 (LLM checks) remains unimplemented. Record the pricing-priority exception when that implementation starts; see the new plan and [plan.md](plan.md).
+- PDF upload remains on hold on `codex/pdf-upload-wip` (`fc7107b`), unmerged into `main`.
 - Label status: 91 selected items, 0 approved labels, `evaluation_ready=false`. **Accuracy is "nicht gemessen"** until a reviewer approves labels in `data/ground_truth.json`. The 41 D86 items are readable coverage since the GAEB 90 import (F1.4, [ADR 0008-gaeb90](adr/0008-gaeb90-import.md)); they are still not scored.
 - At hand-over: 399 backend tests (pytest) and 76 frontend tests (vitest) are green.
 

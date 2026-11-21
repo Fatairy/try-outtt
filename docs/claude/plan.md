@@ -2,6 +2,10 @@
 
 Keep this file current: every milestone updates the tables below, [CHANGELOG.md](CHANGELOG.md) and the ADRs in [adr/](adr/). This file is maintained by hand; the release step of `milestone.js` updates README, CHANGELOG and `plans/` only. The detailed plan of each milestone (as approved) is archived in [plans/](plans/).
 
+## Latest requested package
+
+[BoQ pricing build plan](plans/pricing-build-plan.md): proposed, not implemented. It defines lower/median-based/upper pricing, reviewed web/catalogue sources, SQL, explicit inflation and company inputs, project/client metadata and three parallel team workstreams with a midnight delivery schedule. The plan records the intended exception to the original work order; record implementation decisions in an ADR when work begins. PDF upload stays on hold on `codex/pdf-upload-wip` and is not part of this package.
+
 ## Work order (binding, from `CLAUDE.md`)
 
 | Step | Content | Status |
