@@ -1,0 +1,121 @@
+/**
+ * Frontend view of the pricing and project-details contracts.
+ *
+ * PROVISIONAL: mirrors docs/claude/plans/pricing-build-plan.md sections 7 and 8 until Person B
+ * publishes the canonical Pydantic contracts (backend/app/pricing/contracts.py). Align field names
+ * with B's bootstrap at the first integration checkpoint. Monetary values and rates are decimal
+ * strings; `null` always means "unavailable", never zero.
+ */
+export type Decimal = string;
+
+/* ---------- Project details (owned by Person C, backend/app/project_details.py) ---------- */
+export type Provenance = "user" | "source" | "mock";
+export type DetailField = "name" | "description" | "client";
+
+export interface DetailValue {
+  value: string;
+  provenance: Provenance;
+  locator: string | null;
+  source_value: string | null;
+}
+
+export interface ProjectDetails {
+  project_id: string;
+  fields: Record<DetailField, DetailValue>;
+  updated_at: string | null;
+}
+
+export type ProjectDetailsUpdate = Partial<Record<DetailField, string | null>>;
+
+/* ---------- Estimates (owned by Person B) ---------- */
+export interface EstimateRequest {
+  base_period: string | null;
+  future_years: number;
+  annual_escalation: Decimal;
+  company_margin: Decimal;
+  risk_allowance: Decimal;
+  overhead: Decimal;
+  region: string | null;
+  recipe_version: string | null;
+}
+
+export type CostBasis =
+  | "material_supply"
+  | "direct_cost"
+  | "installed_selling_rate"
+  | "planning_benchmark"
+  | "unknown";
+
+export type ItemStatus =
+  | "estimated"
+  | "manual_cost"
+  | "benchmark_only"
+  | "needs_review"
+  | "not_priced"
+  | "excluded";
+
+export interface Scenario {
+  lower: Decimal | null;
+  optimal: Decimal | null;
+  upper: Decimal | null;
+}
+
+export interface Evidence {
+  observation_id: string;
+  supplier: string | null;
+  source_url: string | null;
+  locator: string | null;
+  cost_basis: CostBasis;
+  specification: string | null;
+  price: Decimal | null;
+  unit: string | null;
+  effective_date: string | null;
+  retrieval_date: string | null;
+  region: string | null;
+  delivery_basis: string | null;
+  date_treatment: string | null;
+}
+
+export interface EstimateItem {
+  item_id: string;
+  oz: string;
+  short_text: string;
+  quantity: Decimal | null;
+  unit: string | null;
+  status: ItemStatus;
+  /** True when every included input is a confirmed point value (Einzelwert / fixed assumption). */
+  point_only: boolean;
+  /** Purchased material input per BoQ unit (cost basis material_supply). */
+  material_cost: Scenario | null;
+  /** Comparable installed-work selling rates; never receives another margin. */
+  installed_benchmark: Scenario | null;
+  /** Calculated bid unit price after overhead, risk and margin. */
+  bid_unit_price: Scenario | null;
+  bid_total: Scenario | null;
+  supplier_count: number;
+  observation_count: number;
+  evidence: Evidence[];
+  assumptions: string[];
+  missing: string[];
+}
+
+export interface Coverage {
+  active_items: number;
+  priced_items: number;
+  unresolved_items: number;
+  excluded_items: number;
+  fixed_assumption_items: number;
+  range_evidence_items: number;
+}
+
+export interface Estimate {
+  estimate_id: string;
+  project_id: string;
+  created_at: string;
+  total_kind: "complete_total" | "partial_subtotal";
+  totals: Scenario;
+  coverage: Coverage;
+  assumptions: EstimateRequest & { base_date?: string | null };
+  versions: Record<string, string>;
+  items: EstimateItem[];
+}

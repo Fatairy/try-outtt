@@ -6,6 +6,8 @@ import { FindingsPanel } from "./components/FindingsPanel";
 import { ImportLogPanel } from "./components/ImportLogPanel";
 import { UploadPanel } from "./components/UploadPanel";
 import { formatSource } from "./format";
+import { PricingPanel } from "./pricing/PricingPanel";
+import { ProjectDetailsCard } from "./pricing/ProjectDetailsCard";
 import type { AnalysisResult, ExcelMapping, ExcelPreview, FindingReviewUpdate } from "./types";
 
 /** An Excel file whose columns are being mapped (step 1b). The browser keeps the file. */
@@ -23,7 +25,7 @@ export default function App() {
   const [heldFile, setHeldFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<"findings" | "boq">("findings");
+  const [activeView, setActiveView] = useState<"findings" | "boq" | "pricing">("findings");
   const [focusItemId, setFocusItemId] = useState<string | null>(null);
   const [focusQuote, setFocusQuote] = useState("");
   const [focusRevision, setFocusRevision] = useState(0);
@@ -149,11 +151,11 @@ export default function App() {
             <span>LV-Prüfung für Kalkulator:innen</span>
           </div>
         </div>
-        <span className="local-badge">Lokal · Regeln R01–R10</span>
+        <span className="local-badge">Lokal · Regeln R01–R10 · Preiskalkulation</span>
       </header>
 
       <main>
-        <section className="hero">
+        <section className={result ? "hero compact" : "hero"}>
           <span className="eyebrow">Vom Leistungsverzeichnis zur überprüfbaren Arbeitsliste</span>
           <h1>GAEB hochladen. Formale Fehler finden.</h1>
           <p>
@@ -227,6 +229,8 @@ export default function App() {
               </div>
             </div>
 
+            <ProjectDetailsCard projectId={result.project.id} />
+
             <ImportLogPanel
               log={result.project.import_log}
               remarks={result.project.preliminary_remarks}
@@ -249,6 +253,14 @@ export default function App() {
               >
                 Leistungsverzeichnis <span>{result.items.length}</span>
               </button>
+              <button
+                type="button"
+                aria-pressed={activeView === "pricing"}
+                className={activeView === "pricing" ? "active" : ""}
+                onClick={() => setActiveView("pricing")}
+              >
+                Preiskalkulation
+              </button>
             </nav>
 
             {activeView === "findings" ? (
@@ -260,6 +272,8 @@ export default function App() {
                 onReview={handleReview}
                 onJump={jumpToItem}
               />
+            ) : activeView === "pricing" ? (
+              <PricingPanel projectId={result.project.id} />
             ) : (
               <BoqExplorer
                 key={focusRevision}
@@ -274,7 +288,7 @@ export default function App() {
       </main>
 
       <footer>
-        <span>Import GAEB XML und Excel · formale Regelprüfung R01–R10</span>
+        <span>Import GAEB XML, GAEB 90 und Excel · formale Regelprüfung R01–R10 · Preiskalkulation aus hinterlegten Quellen</span>
         <span>Keine Übertragung an ein Sprachmodell in dieser Version.</span>
       </footer>
     </div>
