@@ -108,6 +108,31 @@ export interface Coverage {
   range_evidence_items: number;
 }
 
+/** Aggregate per Titel over exactly the same item set as the BoQ totals. */
+export interface TitleTotal {
+  node_id: string;
+  oz: string | null;
+  name: string;
+  totals: Scenario;
+  priced_items: number;
+  unresolved_items: number;
+}
+
+/** One material comparison group (same family, specification, unit, cost basis). */
+export interface MaterialGroup {
+  key: string;
+  label: string;
+  unit: string | null;
+  cost_basis: CostBasis;
+  observation_count: number;
+  supplier_count: number;
+  prices: Scenario;
+  /** single = Einzelwert, small_sample = two observations, range = three or more independent suppliers. */
+  evidence_level: "single" | "small_sample" | "range";
+  base_date: string | null;
+  date_treatment: string | null;
+}
+
 export interface Estimate {
   estimate_id: string;
   project_id: string;
@@ -118,4 +143,6 @@ export interface Estimate {
   assumptions: EstimateRequest & { base_date?: string | null };
   versions: Record<string, string>;
   items: EstimateItem[];
+  titles?: TitleTotal[];
+  material_groups?: MaterialGroup[];
 }

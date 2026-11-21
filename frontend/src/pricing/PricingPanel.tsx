@@ -8,7 +8,7 @@ import {
   recalledEstimate,
   rememberEstimate,
 } from "./api";
-import type { CostBasis, Estimate, EstimateItem, EstimateRequest, ItemStatus, Scenario } from "./contracts";
+import type { CostBasis, Estimate, EstimateItem, EstimateRequest, ItemStatus, MaterialGroup, Scenario, TitleTotal } from "./contracts";
 
 /* ---------- Labels ---------- */
 export const statusLabels: Record<ItemStatus, string> = {
@@ -113,7 +113,100 @@ function fractionToPercentText(fraction: string): string {
   return formatDecimal(String(Number(fraction) * 100), 4);
 }
 
+export const evidenceLevelLabels: Record<MaterialGroup["evidence_level"], string> = {
+  single: "Einzelwert",
+  small_sample: "Kleine Stichprobe (2 Werte)",
+  range: "Spanne aus mehreren Anbietern",
+};
+
 /* ---------- Small views ---------- */
+function TitleTable({ titles }: { titles: TitleTotal[] }) {
+  return (
+    <details className="document-remarks" open>
+      <summary>Summen je Titel ({titles.length})</summary>
+      <div className="table-scroll" style={{ marginTop: 10 }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Titel</th>
+              <th className="number-cell">Unten</th>
+              <th className="number-cell">Median</th>
+              <th className="number-cell">Oben</th>
+              <th className="number-cell">Bepreist / offen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {titles.map((title) => (
+              <tr key={title.node_id}>
+                <td>
+                  {title.oz && <span className="oz-cell">{title.oz} </span>}
+                  {title.name}
+                </td>
+                <td className="number-cell">{formatCurrency(title.totals.lower)}</td>
+                <td className="number-cell">
+                  <strong>{formatCurrency(title.totals.optimal)}</strong>
+                </td>
+                <td className="number-cell">{formatCurrency(title.totals.upper)}</td>
+                <td className="number-cell">
+                  {title.priced_items} / {title.unresolved_items}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+function MaterialGroupTable({ groups }: { groups: MaterialGroup[] }) {
+  return (
+    <details className="document-remarks" open>
+      <summary>Materialgruppen und Belege ({groups.length})</summary>
+      <div className="table-scroll" style={{ marginTop: 10 }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Materialgruppe</th>
+              <th>Kostenbasis</th>
+              <th className="number-cell">Quellen</th>
+              <th className="number-cell">Anbieter</th>
+              <th className="number-cell">Min / Median / Max</th>
+              <th>Belegqualität</th>
+              <th>Basisdatum</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((group) => (
+              <tr key={group.key}>
+                <td>
+                  {group.label}
+                  {group.unit ? <span className="details-source"> je {group.unit}</span> : null}
+                </td>
+                <td>
+                  <span className={`basis-chip ${group.cost_basis}`}>{costBasisLabels[group.cost_basis]}</span>
+                </td>
+                <td className="number-cell">{group.observation_count}</td>
+                <td className="number-cell">{group.supplier_count}</td>
+                <td className="number-cell">
+                  {group.evidence_level === "single"
+                    ? formatCurrency(group.prices.optimal)
+                    : `${formatCurrency(group.prices.lower)} / ${formatCurrency(group.prices.optimal)} / ${formatCurrency(group.prices.upper)}`}
+                </td>
+                <td>{evidenceLevelLabels[group.evidence_level]}</td>
+                <td>
+                  {group.base_date ?? "unbekannt"}
+                  {group.date_treatment && <div className="details-source">{group.date_treatment}</div>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 function Triplet({ value, label }: { value: Scenario | null; label: string }) {
   if (!value) return null;
   return (
@@ -499,7 +592,12 @@ export function PricingPanel({ projectId, create = createEstimate, load = getEst
               {estimate.assumptions.base_date ? ` · Basisdatum ${estimate.assumptions.base_date}` : ""}
             </p>
 
-            <div className="table-tools">
+            {estimate.material_groups && estimate.material_groups.length > 0 && (
+              <MaterialGroupTable groups={estimate.material_groups} />
+            )}
+            {estimate.titles && estimate.titles.length > 0 && <TitleTable titles={estimate.titles} />}
+
+            <div className="table-tools" style={{ marginTop: 18 }}>
               <label className="type-filter">
                 <span>Positionen</span>
                 <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>

@@ -155,3 +155,27 @@ describe("PricingPanel", () => {
     expect(screen.queryByText("Unterer Preis")).not.toBeInTheDocument();
   });
 });
+
+describe("PricingPanel aggregates", () => {
+  it("shows per-title totals and material-group evidence when the API provides them", async () => {
+    const estimate = syntheticEstimate({
+      titles: [
+        { node_id: "t1", oz: "01", name: "Synthetischer Titel", totals: { lower: "1704.40", optimal: "1951.90", upper: "2323.20" }, priced_items: 1, unresolved_items: 2 },
+      ],
+      material_groups: [
+        {
+          key: "syn-beton", label: "Synthetischer Beton C25/30", unit: "m³", cost_basis: "material_supply",
+          observation_count: 1, supplier_count: 1, prices: { lower: "100", optimal: "100", upper: "100" },
+          evidence_level: "single", base_date: null, date_treatment: null,
+        },
+      ],
+    });
+    render(<PricingPanel projectId="synthetic-project" create={vi.fn().mockResolvedValue(estimate)} load={vi.fn()} />);
+    await fillAndCalculate({ risk: "5", margin: "10" });
+    expect(await screen.findByText("Summen je Titel (1)")).toBeInTheDocument();
+    expect(screen.getByText("Synthetischer Titel")).toBeInTheDocument();
+    expect(screen.getByText("Materialgruppen und Belege (1)")).toBeInTheDocument();
+    expect(screen.getAllByText("Einzelwert").length).toBeGreaterThan(0);
+    expect(screen.getByText("unbekannt")).toBeInTheDocument();
+  });
+});
