@@ -1,0 +1,52 @@
+[
+  {
+    "source_id": "HM_GRENZLAND_2026",
+    "publisher": "Heidelberg Materials Grenzland GmbH & Co. KG",
+    "url": "https://www.heidelbergmaterials.de/system/files/2026-03/Preisliste%20Heidelberg%20Materials%20Grenzland_01.04.2026.pdf",
+    "file": "heidelberg_grenzland_2026.pdf",
+    "effective_from": "2026-04-01",
+    "kind": "supplier_material_list",
+    "resolved_url": "https://www.heidelbergmaterials.de/system/files/2026-03/Preisliste%20Heidelberg%20Materials%20Grenzland_01.04.2026.pdf",
+    "sha256": "0d80251bd5547692995ffb21dc5bdea6edad6af32454d3c9e7002a4961d0a8ee",
+    "pdf_pages": 23,
+    "accessed_on": "2026-11-20",
+    "region": "Publisher-defined Grenzland delivery area, Germany",
+    "tax_basis": "net",
+    "scope": "Ready-mix material supply; sustainability, energy, logistics and toll additions are extra; not complete installed BoQ work.",
+    "rights": "Public publisher price list; selected factual records retained, no redistribution licence inferred."
+  },
+  {
+    "source_id": "LAV_2026",
+    "publisher": "LAV Erdenwerke GmbH",
+    "url": "https://www.lav-erdenwerk.de/wp-content/uploads/2026/06/Preisliste-2026.pdf",
+    "file": "lav_2026.pdf",
+    "effective_from": "2026-03-16",
+    "kind": "supplier_material_list",
+    "resolved_url": "https://www.lav-erdenwerk.de/wp-content/uploads/2026/06/Preisliste-2026.pdf",
+    "sha256": "ebfded9aadd396b1fe11cb575a5915770d6d7c03b660f6ee927bdd4e3e4c34a1",
+    "pdf_pages": 4,
+    "accessed_on": "2026-11-20",
+    "region": "Supplier-specific; works in Kulkwitz and Brandis, Saxony, Germany",
+    "tax_basis": "net",
+    "scope": "Selected bulk material prices; under-100kg lump sums differ; delivery/installation scope not established by extracted table.",
+    "publisher_identity_url": "https://www.lav-erdenwerk.de/impressum/",
+    "rights": "Public publisher price list; selected factual records retained, no redistribution licence inferred."
+  },
+  {
+    "source_id": "BERLIN_PLANNING_2025",
+    "publisher": "Senatsverwaltung für Stadtentwicklung, Bauen und Wohnen Berlin",
+    "url": "https://www.berlin.de/sen/bauen/_assets/neubau/2025-03-28_fortschreibung_kostenkennwerte_wbl.pdf",
+    "file": "berlin_planning_2025.pdf",
+    "effective_from": "2025-04-01",
+    "kind": "official_planning_benchmark",
+    "resolved_url": "https://www.berlin.de/sen/bauen/_assets/neubau/2025-03-28_fortschreibung_kostenkennwerte_wbl.pdf",
+    "sha256": "290a6483491486ed9702e4d2b041fa0412e97615bd56d787b2eb91a5845dcb23",
+    "pdf_pages": 2,
+    "accessed_on": "2026-11-20",
+    "region": "Berlin, Germany",
+    "tax_basis": "unstated_in_extracted_table",
+    "scope": "Whole-scope planning cost assumptions for Berliner Modell; not item-level contractor rates.",
+    "listed_on_page": "https://www.berlin.de/sen/bauen/neubau/berliner-modell/",
+    "rights": "Official public cost assumptions; selected factual records retained."
+  }
+]

@@ -1,0 +1,106 @@
+{
+  "output_rows": 720,
+  "input_price_rows": 969,
+  "known_duplicate_rows_merged": 249,
+  "status_counts": {
+    "needs_review": 339,
+    "ready": 381
+  },
+  "review_reason_counts": {
+    "position_description_unavailable": 252,
+    "bid_only_description_may_be_incomplete": 274,
+    "source_text_complements_require_matching_review": 14,
+    "composite_subdescriptions_require_matching_review": 13,
+    "missing_source_unit_do_not_infer": 38,
+    "zero_or_negative_scope_requires_context_review": 38
+  },
+  "by_project": {
+    "Angebot_AN24-0305": {
+      "rows": 274,
+      "statuses": {
+        "needs_review": 274
+      }
+    },
+    "LV24069": {
+      "rows": 197,
+      "statuses": {
+        "ready": 159,
+        "needs_review": 38
+      }
+    },
+    "StBALV23040": {
+      "rows": 249,
+      "statuses": {
+        "ready": 222,
+        "needs_review": 27
+      }
+    }
+  },
+  "blank_units": 38,
+  "zero_quantities": 38,
+  "unit_price_nonzero": 720,
+  "currency_counts": {
+    "EUR": 720
+  },
+  "price_dates_available": 0,
+  "description_counts": {
+    "short_present": 446,
+    "long_present": 429,
+    "both_absent": 252
+  },
+  "arithmetic_checks": {
+    "pass": 720,
+    "fail": 0,
+    "not_available": 0
+  },
+  "source_validations": [
+    {
+      "filename": "Angebot AN24-0305.D84",
+      "phase": "84",
+      "price_rows": 274,
+      "item21_count": 274,
+      "unassigned_global_text_records": 605,
+      "explicit_currency": "EUR",
+      "text_encoding": "cp1252",
+      "framing_and_numbering_verified": true
+    },
+    {
+      "filename": "StBALV23040.D84",
+      "phase": "84",
+      "price_rows": 249,
+      "item21_count": 0,
+      "unassigned_global_text_records": 0,
+      "explicit_currency": "EUR",
+      "text_encoding": "cp850",
+      "framing_and_numbering_verified": true
+    },
+    {
+      "filename": "StBALV23040.D86",
+      "phase": "86",
+      "price_rows": 249,
+      "item21_count": 249,
+      "unassigned_global_text_records": 592,
+      "explicit_currency": "EUR",
+      "text_encoding": "cp850",
+      "framing_and_numbering_verified": true
+    },
+    {
+      "filename": "[ORT_024] LV24069.D86",
+      "phase": "86",
+      "price_rows": 197,
+      "item21_count": 197,
+      "unassigned_global_text_records": 947,
+      "explicit_currency": "EUR",
+      "text_encoding": "cp850",
+      "framing_and_numbering_verified": true
+    }
+  ],
+  "privacy": "CSV/JSON contain original private project data. Do not commit or upload. Summary contains counts only.",
+  "meaning_of_ready": "Source fields present and basic extraction checks passed; not expert-approved prices or market benchmarks.",
+  "limitations": [
+    "No market price date inferred from project names or export headers.",
+    "Missing units retained as blank; no guessed descriptions or units.",
+    "Only known matched StBALV bid/award pair merged; no speculative cross-project deduplication.",
+    "Official GAEB1990 column specification not obtained; public primary-author record definitions and independent cross-format/record checks used."
+  ]
+}

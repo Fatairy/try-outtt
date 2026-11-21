@@ -1,0 +1,16 @@
+{
+  "csv_json_roundtrip_rows": 720,
+  "source_references_validated": 969,
+  "source_hashes_unchanged": true,
+  "raw_price_field_checks_passed": 969,
+  "exact_arithmetic_rows_passed": 720,
+  "unique_catalogue_ids": 720,
+  "original_blank_units_retained": 38,
+  "output_file_sizes": {
+    "price_catalogue.csv": 1234846,
+    "price_catalogue.json": 2004177,
+    "safe_summary.json": 3049,
+    "README.md": 5398,
+    "extract_price_catalogue.py": 15375
+  }
+}

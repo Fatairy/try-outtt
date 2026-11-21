@@ -17,7 +17,26 @@ logs/
 *.sqlite
 *.sqlite3
 /Challenge A Dataset/
-/data/
+# Share only the two user-authorized pricing inputs with private-repo collaborators.
+# Original datasets, labels, other data, caches and databases remain ignored.
+/data/*
+!/data/derived/
+/data/derived/*
+!/data/derived/price_catalogue/
+/data/derived/price_catalogue/*
+!/data/external/
+/data/external/*
+!/data/external/unit_prices/
+/data/external/unit_prices/*
+!/data/derived/price_catalogue/README.md
+!/data/derived/price_catalogue/price_catalogue.json
+!/data/derived/price_catalogue/price_catalogue.csv
+!/data/derived/price_catalogue/safe_summary.json
+!/data/derived/price_catalogue/verification_summary.json
+!/data/external/unit_prices/README.md
+!/data/external/unit_prices/sources.json
+!/data/external/unit_prices/unit_price_references.json
+!/data/external/unit_prices/unit_price_references.csv
 /Challenge_A_Requirements_EN_AR.pages
 /Dataset/
 /.agents/

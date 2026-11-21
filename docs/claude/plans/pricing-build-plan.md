@@ -271,7 +271,7 @@ These exact results should be a shared arithmetic acceptance fixture.
 
 ## 6 SQL and backend structure
 
-Use the existing configured database path, normally `cache/mechatum.sqlite3`, through `get_settings().database_path`. Respect `BOQ_DATA_DIR` in tests and alternate environments. Keep prices/catalogues/uploads in ignored private directories. Commit code, migrations and clearly synthetic tests only.
+Use the existing configured database path, normally `cache/mechatum.sqlite3`, through `get_settings().database_path`. Respect `BOQ_DATA_DIR` in tests and alternate environments. The user has now authorized the nine files in `data/derived/price_catalogue/` and `data/external/unit_prices/` to be tracked for collaborators in this private repository. This is a narrow sharing exception: original datasets, additional collections, uploads, caches and SQLite files remain ignored. Commit no further private data without explicit authorization.
 
 ### Proposed tables
 
@@ -409,13 +409,13 @@ codex/pricing-data          A
 codex/pricing-ui            C
 ```
 
-For simultaneous local sessions, separate Git worktrees are safer than switching branches in one shared directory. Worktree folders can be siblings of `Mechatum`, with no copies of private data committed. The worktrees will not automatically contain ignored data or dependencies.
+For simultaneous local sessions, separate Git worktrees are safer than switching branches in one shared directory. Worktree folders can be siblings of `Mechatum`, with no copies of private data committed. The two allowlisted pricing-input folders are now tracked and will be present in new checkouts. Worktrees still do not automatically contain original ignored datasets or installed dependencies.
 
 Set up each checkout explicitly:
 
 - Install its dependencies with `uv sync`; C/the integration checkout also uses `npm --prefix frontend ci` with the committed lockfile.
 - Give each checkout its own `BOQ_DATA_DIR` under its local ignored `cache/` folder. Never share a writable application database between simultaneous test sessions.
-- Pass the original private catalogue directory as an explicit input path to A's collector/import command. The original catalogue is read-only input; generated databases and fetched files go to the worktree's cache.
+- Use the checkout's tracked `data/derived/price_catalogue/` and `data/external/unit_prices/` as explicit input paths to A's import command. Treat the supplied records as read-only input; generated databases and newly fetched files go to the worktree's ignored cache.
 - Backend dataset tests discover `Challenge A Dataset/` or `Dataset/Challenge A Dataset/` inside the checkout. Make a local filesystem link to the original dataset at one of these paths if needed; do not assume `E2E_DATASET_DIR` configures backend tests. Register the exact link path as a local Git exclusion and verify `git check-ignore` succeeds before proceeding. A directory-only ignore pattern may not cover a symlink.
 - Set `E2E_DATASET_DIR` to the original dataset when running Playwright. Run only one integration e2e session at a time because the existing backend/frontend test ports are fixed at 8100 and 5174.
 - If a dataset is unavailable in a checkout, report skipped real-file tests as skipped. Synthetic tests alone do not verify the real-file integration.
@@ -472,7 +472,7 @@ Additionally, all three aggregate scenarios use the same item IDs; confirmed fix
 15. Project deletion removes its estimates, recipes and details while preserving the shared catalogue.
 16. Source timeout or changed HTML does not destroy accepted rows or stop existing project analysis.
 17. A cached catalogue supports the complete demo without internet; no network call is required in the estimate endpoint.
-18. No original dataset changes, private BoQ content in logs, credentials or real catalogue/SQLite data in Git.
+18. No original dataset changes, private BoQ content in logs, credentials or SQLite files in Git. Only the nine explicitly user-authorized pricing-input files are shared through this private repo; additional real data remains ignored.
 19. The new pricing endpoints meet a sprint target of under five seconds for a cached synthetic 2,000-item calculation on the demo machine. Measure calculation time separately from collection; do not claim a result before testing it.
 
 Use focused backend tests for normalization, eligibility, arithmetic, persistence and failure paths; frontend tests for input handling and labels; and one browser flow covering upload → details → estimate → evidence → changed assumptions → saved-result reload. Then run the existing backend/frontend/build/e2e checks appropriate to the actual main-based branch. Do not reuse the PDF branch's test totals as this branch's baseline.
@@ -510,8 +510,9 @@ Build one finite allowlisted public HTML collector first. Prepare the minimal
 reviewed index/date basis in M1 so the first real estimate is not blocked.
 Use generic material
 specifications, no private BoQ text in external requests. Target a few relevant
-families; never mix variants/units to inflate comparison counts. Keep real data
-and cached source files in ignored private storage. Synthetic tests only in Git.
+families; never mix variants/units to inflate comparison counts. Only the nine user-authorized pricing-input files may be shared through this
+private repo; keep other real data and cached source files ignored. Commit
+clearly synthetic tests, and never add original datasets or credentials.
 Hand B a working SQL repository and fixture-compatible real candidates by
 minute 80. Report source counts, independent supplier counts, missing fields,
 tests and exact commit; do not promise all-BoQ coverage.

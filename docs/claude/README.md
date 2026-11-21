@@ -13,6 +13,7 @@ Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requ
 - Latest requested work package: [BoQ pricing build plan](plans/pricing-build-plan.md), covering median-based lower/recommended/upper estimates, scraping/SQL, inflation, company margin/risk, project/client details and three independent team workstreams. Planning only; no pricing implementation is included in this commit.
 - The original next milestone 4 (LLM checks) remains unimplemented. Record the pricing-priority exception when that implementation starts; see the new plan and [plan.md](plan.md).
 - PDF upload remains on hold on `codex/pdf-upload-wip` (`fc7107b`), unmerged into `main`.
+- Pricing inputs are now shared at the user's request in this private repo: [derived catalogue](../../data/derived/price_catalogue/README.md) (720 rows) and [external unit prices](../../data/external/unit_prices/README.md) (21 references). Only nine allowlisted files are shared. Original data, labels, caches and databases remain ignored; derived source text/prices remain confidential.
 - Label status: 91 selected items, 0 approved labels, `evaluation_ready=false`. **Accuracy is "nicht gemessen"** until a reviewer approves labels in `data/ground_truth.json`. The 41 D86 items are readable coverage since the GAEB 90 import (F1.4, [ADR 0008-gaeb90](adr/0008-gaeb90-import.md)); they are still not scored.
 - At hand-over: 399 backend tests (pytest) and 76 frontend tests (vitest) are green.
 

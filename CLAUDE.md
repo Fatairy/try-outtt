@@ -30,7 +30,7 @@ an audience.
 - data/derived/price_catalogue/: 720 extracted project-price rows (381 ready, 339 need review). Missing valuation dates remain null.
 - data/external/: 7 historical/change observations, 5 documented case seeds and 21 material/planning price references; see docs/external_data_report.md for source types and limits.
 - External case-to-check mappings are provisional, not approved ground truth for the original BoQs. Public material/planning prices must not be treated as complete installed-work unit prices.
-- Data directories are ignored by Git; read explicit paths or use rg --files --no-ignore when inventorying them.
+- User-authorized sharing exception (21 November 2026): the nine allowlisted files in data/derived/price_catalogue/ and data/external/unit_prices/ are shared with collaborators through this private repository. The derived catalogue remains confidential; this does not authorize public publication or external model/search uploads. Other data stays ignored. Read explicit paths or use rg --files --no-ignore when inventorying it.
 - No verified ground-truth answer key was found in the supplied Pages package or 44 dataset files.
 - data/evaluation/subset_manifest.json selects 91 existing items: the complete 50-item X83 and complete D86 titles 7 (3 items) and 8 (38 items). Full original documents remain context.
 - data/ground_truth.json is an explicitly unreviewed draft: 0 approved labels and evaluation_ready=false. Existence alone does not permit accuracy scoring.

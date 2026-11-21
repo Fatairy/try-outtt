@@ -1,0 +1,22 @@
+﻿reference_id,source_id,source_item_code,description,price_eur,unit,pdf_page,reference_kind,review_status,automatic_boq_outlier_eligible,strength_class,consistency,maximum_aggregate_mm,exposure_class,tax_basis,effective_from,grading_mm
+HM_GRENZLAND_2026_1_1017_100,HM_GRENZLAND_2026,1.1017.100,Ready-mix concrete,168.00,m3,4,supplier_material_supply,source_verified_selected_fact,False,C8/10,C1,22,X0,net,2026-04-01,
+HM_GRENZLAND_2026_1_1037_100,HM_GRENZLAND_2026,1.1037.100,Ready-mix concrete,174.00,m3,4,supplier_material_supply,source_verified_selected_fact,False,C8/10,F3,22,X0,net,2026-04-01,
+HM_GRENZLAND_2026_1_2017_100,HM_GRENZLAND_2026,1.2017.100,Ready-mix concrete,169.00,m3,4,supplier_material_supply,source_verified_selected_fact,False,C12/15,C1,22,X0,net,2026-04-01,
+HM_GRENZLAND_2026_1_2037_100,HM_GRENZLAND_2026,1.2037.100,Ready-mix concrete,178.00,m3,4,supplier_material_supply,source_verified_selected_fact,False,C12/15,F3,22,X0,net,2026-04-01,
+HM_GRENZLAND_2026_1_3137_100,HM_GRENZLAND_2026,1.3137.100,Ready-mix concrete,181.00,m3,4,supplier_material_supply,source_verified_selected_fact,False,C16/20,F3,22,XC1/XC2,net,2026-04-01,
+HM_GRENZLAND_2026_1_4137_100,HM_GRENZLAND_2026,1.4137.100,Ready-mix concrete,189.00,m3,4,supplier_material_supply,source_verified_selected_fact,False,C20/25,F3,22,XC1/XC2,net,2026-04-01,
+HM_GRENZLAND_2026_1_4237_100,HM_GRENZLAND_2026,1.4237.100,Ready-mix concrete,191.00,m3,4,supplier_material_supply,source_verified_selected_fact,False,C20/25,F3,22,XC3,net,2026-04-01,
+HM_GRENZLAND_2026_1_5337_100,HM_GRENZLAND_2026,1.5337.100,Ready-mix concrete,194.00,m3,4,supplier_material_supply,source_verified_selected_fact,False,C25/30,F3,22,XC4/XF1,net,2026-04-01,
+LAV_2026_130080,LAV_2026,130080,Graded mineral mix,32.34,t,1,supplier_material_supply,source_verified_selected_fact,False,,,,,net,2026-03-16,0-32/0-45
+LAV_2026_130010,LAV_2026,130010,Crushed stone,47.74,t,1,supplier_material_supply,source_verified_selected_fact,False,,,,,net,2026-03-16,2-5
+LAV_2026_130088,LAV_2026,130088,Crushed sand,38.50,t,1,supplier_material_supply,source_verified_selected_fact,False,,,,,net,2026-03-16,0-5
+LAV_2026_130099,LAV_2026,130099,Concrete aggregate,23.54,t,1,supplier_material_supply,source_verified_selected_fact,False,,,,,net,2026-03-16,0-8
+LAV_2026_130053,LAV_2026,130053,Concrete aggregate,23.54,t,1,supplier_material_supply,source_verified_selected_fact,False,,,,,net,2026-03-16,0-16
+LAV_2026_130013,LAV_2026,130013,Frost-protection gravel,21.45,t,1,supplier_material_supply,source_verified_selected_fact,False,,,,,net,2026-03-16,0-32
+LAV_2026_130090,LAV_2026,130090,Plastering sand,18.37,t,1,supplier_material_supply,source_verified_selected_fact,False,,,,,net,2026-03-16,0-4
+LAV_2026_130011,LAV_2026,130011,Washed sand,18.04,t,1,supplier_material_supply,source_verified_selected_fact,False,,,,,net,2026-03-16,0-2
+BERLIN_PLANNING_2025_GREEN,BERLIN_PLANNING_2025,GREEN,Public green-space construction,190.00,m2,2,official_planning_benchmark,source_verified_selected_fact,False,,,,,unstated,2025-04-01,
+BERLIN_PLANNING_2025_MAINT,BERLIN_PLANNING_2025,MAINT,Landscape establishment care,5.80,m2,2,official_planning_benchmark,source_verified_selected_fact,False,,,,,unstated,2025-04-01,
+BERLIN_PLANNING_2025_ROAD,BERLIN_PLANNING_2025,ROAD,Road-area construction,440.00,m2,2,official_planning_benchmark,source_verified_selected_fact,False,,,,,unstated,2025-04-01,
+BERLIN_PLANNING_2025_PATH,BERLIN_PLANNING_2025,PATH,Path-area construction,125.00,m2,2,official_planning_benchmark,source_verified_selected_fact,False,,,,,unstated,2025-04-01,
+BERLIN_PLANNING_2025_PLAY,BERLIN_PLANNING_2025,PLAY,Playground construction,235.00,m2,2,official_planning_benchmark,source_verified_selected_fact,False,,,,,unstated,2025-04-01,
