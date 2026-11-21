@@ -945,6 +945,12 @@ class SqliteCatalogue:
         converted = (_to_contract_observation(_row_to_observation(r)) for r in _read(query, self.database_path))
         return [o for o in converted if o is not None]
 
+    def reviewed_materials(self):
+        """Only accepted material-supply observations (B's material picker)."""
+        from . import contracts
+
+        return [o for o in self.materials() if o.review_status is contracts.ReviewStatus.ACCEPTED]
+
 
 def get_catalogue() -> SqliteCatalogue:
     """Drop-in replacement for interim_catalogue.get_catalogue (B switches the import in router.py)."""

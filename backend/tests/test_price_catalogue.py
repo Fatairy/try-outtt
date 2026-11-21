@@ -1132,6 +1132,11 @@ def test_sqlite_catalogue_skips_unknown_price_and_keeps_basis_separate(db):
     )
     materials = catalogue.get_catalogue().materials()
     assert [o.observation_id for o in materials] == ["M1"]
+    catalogue.upsert_observations(
+        [make_obs(observation_id="M3", review_status=ReviewStatus.needs_review, price="40.00")], make_source()
+    )
+    assert [o.observation_id for o in catalogue.get_catalogue().materials()] == ["M1", "M3"]
+    assert [o.observation_id for o in catalogue.get_catalogue().reviewed_materials()] == ["M1"]
     candidates = catalogue.get_catalogue().list_candidates("concrete_aggregate|0-8", "t", None)
     basis = {o.observation_id: o.cost_basis.value for o in candidates}
     assert "M2" not in basis  # unknown price is not offered, never treated as zero
