@@ -858,14 +858,101 @@ def test_parse_formula_without_cached_value_stays_unknown_and_is_reported():
     assert document.import_log.unreadable == []
 
 
+def formula_workbook(rows: list[list[object]], header: list[object] | None = None) -> bytes:
+    """Workbook with formulas and no stored values (openpyxl writes none)."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "LV"
+    sheet.append(list(header or FULL_HEADER))
+    for row in rows:
+        sheet.append(row)
+    buffer = BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
 def test_parse_a_failing_formula_check_does_not_stop_the_import(monkeypatch):
     def broken(*args, **kwargs):
         raise ImportError_("zweiter Lesevorgang fehlgeschlagen")
 
     monkeypatch.setattr(excel_module, "_formula_warnings", broken)
-    document = parse_excel(lv([["01", "Titel"], ["01.0010", "A", None, 1, "m"]]), "lv.xlsx", None)
+    data = formula_workbook([["01", "Titel"], ["01.0010", "A", None, "=1+1", "m"]])
+    document = parse_excel(data, "lv.xlsx", None)
     assert [item.oz for item in document.items] == ["01.0010"]
     assert document.import_log.unreadable == []
+
+
+class CountingLoader:
+    """Counts how often a workbook is opened through `excel.load_workbook`."""
+
+    def __init__(self, monkeypatch):
+        self.calls = 0
+        original = excel_module.load_workbook
+
+        def counting(*args, **kwargs):
+            self.calls += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(excel_module, "load_workbook", counting)
+
+
+def test_unpriced_sheet_without_formulas_is_opened_once(monkeypatch):
+    loader = CountingLoader(monkeypatch)
+    rows = [["01", "Titel"], ["01.0010", "A", None, 1, "m"], ["01.0020", "B", None, 2, "m"]]
+    document = parse_excel(lv(rows), "lv.xlsx", None)  # EP and GP columns are empty
+    assert len(document.items) == 2
+    assert document.import_log.warnings == []
+    assert loader.calls == 1
+
+
+def test_sheet_with_formulas_is_opened_a_second_time_for_the_formula_check(monkeypatch):
+    loader = CountingLoader(monkeypatch)
+    data = formula_workbook([["01", "Titel"], ["01.0010", "A", None, "=1+1", "m"]])
+    document = parse_excel(data, "lv.xlsx", None)
+    assert loader.calls == 2
+    assert any("Formel" in w.message for w in document.import_log.warnings)
+
+
+def test_fully_filled_sheet_is_opened_once_even_with_formulas_elsewhere(monkeypatch):
+    # No empty numeric cell: nothing can hide a formula without value, so no second read.
+    loader = CountingLoader(monkeypatch)
+    data = formula_workbook([["01.0010", "A", None, 2, "m", 5, 10, "=D2*F2"]])
+    document = parse_excel(data, "lv.xlsx", None)
+    assert len(document.items) == 1
+    assert loader.calls == 1
+
+
+def test_has_formulas_detects_formula_elements_only():
+    assert excel_module._has_formulas(formula_workbook([["01", "T"], ["01.1", "A", None, "=1+1"]]))
+    assert not excel_module._has_formulas(lv([["01", "Titel"], ["01.0010", "1+1 als Text", None, 3]]))
+    # A text that merely looks like markup is escaped in the XML and is no formula.
+    assert not excel_module._has_formulas(lv([["01", "<f>x</f>"], ["01.0010", "<f t='x'>"]]))
+    # Unreadable input: cannot tell, so the full check decides (it handles the error itself).
+    assert excel_module._has_formulas(b"kein zip")
+
+
+def test_formula_check_reads_only_the_mapped_numeric_columns_and_names_the_right_rows():
+    # Only EP (F) and GP (G) are mapped as numbers; formulas in Menge (D) must not be reported.
+    columns = {
+        ExcelField.OZ: 0,
+        ExcelField.SHORT_TEXT: 1,
+        ExcelField.UNIT_PRICE: 5,
+        ExcelField.TOTAL_PRICE: 6,
+    }
+    data = formula_workbook(
+        [
+            ["01", "Titel"],
+            ["01.0010", "A", None, "=1+1", "m", None, "=D3*F3"],
+            ["01.0020", "B", None, "=2+2", "m", "=3+3", 7],
+        ]
+    )
+    mapping = ExcelMapping(sheet="LV", header_row=1, columns=columns)
+    document = parse_excel(data, "lv.xlsx", mapping)
+    warnings = {w.line: w.message for w in document.import_log.warnings}
+    assert set(warnings) == {3, 4}
+    assert "Gesamtpreis (GP)" in warnings[3] and "zuerst in Zeile 3" in warnings[3]
+    assert "Einheitspreis (EP)" in warnings[4] and "zuerst in Zeile 4" in warnings[4]
+    assert not any("Menge" in message for message in warnings.values())
 
 
 def test_parse_cuts_sheets_above_the_row_limit_and_says_so(monkeypatch):
@@ -886,6 +973,232 @@ def test_parse_sheet_without_positions_warns_instead_of_failing():
     )
     assert document.items == [] and document.nodes == []
     assert any("keine Positionen" in w.message for w in document.import_log.warnings)
+
+
+# --- gap closure: OZ keys, items without a title, numeric OZ cells, trailing titles -----------------
+
+
+def warning_messages(document: BoQDocument) -> list[str]:
+    return [warning.message for warning in document.import_log.warnings]
+
+
+def test_parse_matches_titles_and_items_whose_leading_zeros_differ():
+    document = parse_excel(
+        lv(
+            [
+                ["1", "Erdarbeiten"],
+                ["01.0010", "Aushub", None, 3, "m3"],
+                ["01.0020", "Verfüllen", None, 4, "m3"],
+            ]
+        ),
+        "lv.xlsx",
+        None,
+    )
+    assert [node.id for node in document.nodes] == ["1"]
+    assert [item.node_id for item in document.items] == ["1", "1"]
+    # The displayed numbers keep the original text.
+    assert [item.oz for item in document.items] == ["01.0010", "01.0020"]
+    assert not any("ohne zugehörigen Titel" in message for message in warning_messages(document))
+
+
+def test_parse_matches_subtitles_with_different_leading_zeros_and_letter_case():
+    document = parse_excel(
+        lv(
+            [
+                ["A", "Titel A"],
+                ["a.01", "Untertitel"],
+                ["A.1.0010", "Position", None, 1, "m"],
+            ]
+        ),
+        "lv.xlsx",
+        None,
+    )
+    by_id = {node.id: node for node in document.nodes}
+    assert by_id["a.01"].parent_id == "A"
+    assert document.items[0].node_id == "a.01"
+
+
+def test_parse_warns_once_about_items_without_a_matching_title():
+    document = parse_excel(
+        lv(
+            [
+                ["01", "Erdarbeiten"],
+                ["01.0010", "Aushub", None, 3, "m3"],
+                ["9.0010", "Streuner", None, 1, "St"],
+                ["9.0020", "Noch einer", None, 1, "St"],
+            ]
+        ),
+        "lv.xlsx",
+        None,
+    )
+    assert [item.node_id for item in document.items] == ["01", None, None]
+    matching = [m for m in warning_messages(document) if "ohne zugehörigen Titel" in m]
+    assert matching == [
+        "Positionen ohne zugehörigen Titel: 2 (zuerst OZ 9.0010, Zeile 4). "
+        "Bitte die Ordnungszahlen prüfen."
+    ]
+    (warning,) = [w for w in document.import_log.warnings if "ohne zugehörigen Titel" in w.message]
+    assert warning.line == 4
+
+
+def test_parse_warns_about_a_single_stray_item_with_the_exact_message():
+    document = parse_excel(
+        lv([["01", "Erdarbeiten"], ["01.0010", "Aushub", None, 3, "m3"], ["9.0010", "X", None, 1, "St"]]),
+        "lv.xlsx",
+        None,
+    )
+    assert (
+        "Positionen ohne zugehörigen Titel: 1 (zuerst OZ 9.0010, Zeile 4). "
+        "Bitte die Ordnungszahlen prüfen."
+    ) in warning_messages(document)
+
+
+def test_parse_flat_sheet_without_any_title_gives_no_title_warning():
+    document = parse_excel(
+        lv([["0010", "Lose Position", None, 1, "St"], ["0020", "Noch eine", None, 2, "St"]]),
+        "lv.xlsx",
+        None,
+    )
+    assert document.nodes == []
+    assert not any("Titel" in message for message in warning_messages(document))
+
+
+def test_parse_numeric_oz_cells_that_lose_digits_give_one_aggregated_warning():
+    document = parse_excel(
+        lv([[1.1, "a", None, 1, "m"], [2, "b", None, 1, "m"], [3.2, "c", None, 1, "m"]],
+           header=["Pos", "Text", "Langtext", "Menge", "Einheit"]),
+        "lv.xlsx",
+        None,
+    )
+    messages = [m for m in warning_messages(document) if "als Zahl gespeichert" in m]
+    assert messages == [
+        "2 Ordnungszahl(en) sind in Excel als Zahl gespeichert (zuerst Zeile 2). "
+        "Nachkommanullen können dabei verloren gehen (z. B. 1.10 → 1.1). "
+        "Bitte die OZ-Spalte als Text formatieren und erneut importieren."
+    ]
+
+
+def test_parse_single_numeric_oz_warns_with_its_row():
+    document = parse_excel(
+        lv([[1.1, "a", None, 1, "m"], [2, "b", None, 1, "m"]],
+           header=["Pos", "Text", "Langtext", "Menge", "Einheit"]),
+        "lv.xlsx",
+        None,
+    )
+    messages = [m for m in warning_messages(document) if "als Zahl gespeichert" in m]
+    assert len(messages) == 1 and messages[0].startswith("1 Ordnungszahl(en) sind in Excel als")
+    assert "(zuerst Zeile 2)" in messages[0]
+
+
+def test_parse_text_and_whole_number_oz_cells_give_no_numeric_warning():
+    document = parse_excel(
+        lv([["1.10", "a", None, 1, "m"], [2, "b", None, 1, "m"], [3.0, "c", None, 1, "m"],
+            [True, "d", None, 1, "m"]],
+           header=["Pos", "Text", "Langtext", "Menge", "Einheit"]),
+        "lv.xlsx",
+        None,
+    )
+    assert not any("als Zahl gespeichert" in m for m in warning_messages(document))
+
+
+def test_parse_numeric_oz_warning_ignores_blank_rows_and_header_rows():
+    document = parse_excel(
+        make_xlsx({"LV": [[1.5, "Kopf"], ["Pos", "Text", "Menge"], [None, None, None],
+                          ["01.0010", "A", 1]]}),
+        "lv.xlsx",
+        ExcelMapping(
+            sheet="LV",
+            header_row=2,
+            columns={ExcelField.OZ: 0, ExcelField.SHORT_TEXT: 1, ExcelField.QUANTITY: 2},
+        ),
+    )
+    assert not any("als Zahl gespeichert" in m for m in warning_messages(document))
+
+
+def test_parse_trailing_title_without_numbers_becomes_a_title_with_a_warning():
+    document = parse_excel(
+        lv(
+            [
+                ["01", "Erdarbeiten"],
+                ["01.0010", "Aushub", None, 5, "m"],
+                ["02", "Außenanlagen"],
+            ]
+        ),
+        "lv.xlsx",
+        None,
+    )
+    assert [node.id for node in document.nodes] == ["01", "02"]
+    assert [item.oz for item in document.items] == ["01.0010"]
+    assert document.import_log.item_count == 1
+    assert "Titel 02 enthält keine Positionen." in warning_messages(document)
+    (warning,) = [w for w in document.import_log.warnings if "enthält keine Positionen" in w.message]
+    assert warning.line == 4
+
+
+def test_parse_title_followed_only_by_note_rows_keeps_the_notes_as_remarks():
+    document = parse_excel(
+        lv(
+            [
+                ["01", "Erdarbeiten"],
+                ["01.0010", "Aushub", None, 5, "m"],
+                ["02", "Außenanlagen"],
+                [None, "Vorbemerkung zu Außenanlagen"],
+                [None, None, "Weitere Hinweise im Langtext"],
+            ]
+        ),
+        "lv.xlsx",
+        None,
+    )
+    by_id = {node.id: node for node in document.nodes}
+    assert by_id["02"].preliminary_remarks == [
+        "Vorbemerkung zu Außenanlagen",
+        "Weitere Hinweise im Langtext",
+    ]
+    assert [item.oz for item in document.items] == ["01.0010"]
+    assert by_id["01"].preliminary_remarks == []
+
+
+def test_parse_item_with_only_a_short_text_at_item_depth_stays_an_item_and_r01_fires():
+    document = parse_excel(
+        lv(
+            [
+                ["01", "Erdarbeiten"],
+                ["01.0010", "Aushub", None, 5, "m"],
+                ["01.0020", "Nur Kurztext"],
+            ]
+        ),
+        "lv.xlsx",
+        None,
+    )
+    assert [item.oz for item in document.items] == ["01.0010", "01.0020"]
+    assert not any("enthält keine Positionen" in m for m in warning_messages(document))
+    assert ("R01", ("01.0020",)) in finding_keys(document)
+
+
+def test_parse_row_with_a_unit_or_price_is_never_turned_into_a_title():
+    for extra in ([None, "m"], [None, None, 5], [None, None, None, 12]):
+        document = parse_excel(
+            lv(
+                [
+                    ["01", "Erdarbeiten"],
+                    ["01.0010", "Aushub", None, 5, "m"],
+                    ["02", "Lose Position mit Angaben", None, *extra],
+                ]
+            ),
+            "lv.xlsx",
+            None,
+        )
+        assert [item.oz for item in document.items] == ["01.0010", "02"], extra
+
+
+def test_parse_sheet_without_any_quantity_or_unit_skips_the_trailing_title_rule():
+    document = parse_excel(
+        lv([["01", "Titel"], ["01.0010", "Nur Text"], ["02", "Noch ein Text"]]),
+        "lv.xlsx",
+        None,
+    )
+    assert [item.oz for item in document.items] == ["01.0010", "02"]
+    assert not any("enthält keine Positionen" in m for m in warning_messages(document))
 
 
 # --- T7: equivalence with the XML import on the real files, and runtime ---------------------------

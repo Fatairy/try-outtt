@@ -10,8 +10,18 @@ from pathlib import Path, PurePosixPath
 from .config import get_settings
 from .database import Store
 from .importers import ImportError_, parse_excel, parse_gaeb_xml, preview_excel
+from .importers.common import shorten
 from .rules import run_rules
-from .schemas import AnalysisResult, ExcelMapping, ExcelPreview, Finding, ImportIssue, Project
+from .schemas import (
+    AnalysisResult,
+    ExcelMapping,
+    ExcelPreview,
+    Finding,
+    FindingReview,
+    FindingReviewUpdate,
+    ImportIssue,
+    Project,
+)
 
 logger = logging.getLogger("boq.service")
 
@@ -78,6 +88,22 @@ def _check_upload(filename: str | None, data: bytes) -> tuple[str, str]:
     return name, extension
 
 
+def parse_header_row(raw: str | None) -> int | None:
+    """Header row of the preview form: absent or blank means "detect", else a whole number >= 1.
+
+    The raw text is only used in the German message, never logged.
+    """
+    if raw is None or not raw.strip():
+        return None
+    text = raw.strip()
+    if not (text.isascii() and text.isdigit()):
+        raise ImportError_(
+            f"Die Kopfzeile „{shorten(raw, 20)}“ ist keine gültige Zeilennummer. "
+            "Bitte eine ganze Zahl ab 1 angeben."
+        )
+    return int(text)
+
+
 def preview_upload(
     filename: str | None,
     data: bytes,
@@ -129,7 +155,8 @@ def analyse_upload(
     findings = _unique_findings(run_rules(document, on_error=record_rule_failure))
     finished = time.perf_counter()
 
-    import_log = document.import_log
+    # A copy: the parsed document is never mutated, so a cached or reused document stays clean.
+    import_log = document.import_log.model_copy(deep=True)
     for check_id in failed_rules:
         import_log.warnings.append(
             ImportIssue(
@@ -180,6 +207,22 @@ def analyse_upload(
 
 def get_result(project_id: str) -> AnalysisResult | None:
     return get_store().get(project_id)
+
+
+def review_finding(
+    project_id: str, finding_id: str, update: FindingReviewUpdate
+) -> FindingReview | None:
+    """Store the decision on one finding. None if the project or the finding does not exist."""
+    stored = get_store().set_review(project_id, finding_id, update)
+    if stored is not None:
+        # IDs and the status only: the comment is the estimator's own text and is never logged.
+        logger.info(
+            "finding_reviewed project=%s finding=%s status=%s",
+            project_id,
+            finding_id,
+            stored.status.value,
+        )
+    return stored
 
 
 def delete_project(project_id: str) -> bool:

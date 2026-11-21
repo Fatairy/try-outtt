@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .formatting import decimal_de
 from .importers import ImportError_, parse_gaeb_xml
+from .oz import oz_parts
 from .rules import run_rules
 from .schemas import Finding, Item
 
@@ -239,6 +240,11 @@ def _default_states(
 # ------------------------------------------------------------------ scoring
 
 
+def _manifest_oz_parts(entry: Mapping) -> tuple[str, ...]:
+    """OZ segments of a manifest entry; falls back to the shared split of its "oz" text."""
+    return tuple(entry.get("oz_parts") or oz_parts(entry.get("oz", "")))
+
+
 def _manifest_items_in_scope(label: Label, manifest_items: list[dict]) -> set[str]:
     """item_refs of the manifest items a label covers (for the coverage count)."""
     if label.scope == "item":
@@ -248,7 +254,7 @@ def _manifest_items_in_scope(label: Label, manifest_items: list[dict]) -> set[st
         return {
             entry["item_ref"]
             for entry in in_source
-            if (entry.get("oz_parts") or [""])[0] == label.title_rno
+            if (_manifest_oz_parts(entry) or ("",))[0] == label.title_rno
         }
     return {entry["item_ref"] for entry in in_source}
 
@@ -263,7 +269,9 @@ def _scope_item_ids(
         if not label.title_rno:
             return None
         return {
-            item.id for item in analysis.items if item.oz.split(".")[0] == label.title_rno
+            item.id
+            for item in analysis.items
+            if (oz_parts(item.oz) or ("",))[0] == label.title_rno
         } or None
     if not label.item_refs:
         return None

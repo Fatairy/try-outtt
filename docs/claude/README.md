@@ -8,6 +8,7 @@ Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requ
 - Milestone 1 (GAEB XML upload -> data model -> rules R01-R04 -> findings in browser): done, commit `17f8c6a`.
 - Milestone 2 (rules R01-R10 + evaluation against approved labels): done, see the Milestone 2 entry in [CHANGELOG.md](CHANGELOG.md) for the commit and the real-file finding counts. Plan and task status: [plan.md](plan.md).
 - Milestone 3 (Excel import with automatic column detection and manual mapping): done, see the Milestone 3 entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0008](adr/0008-excel-import-mapping.md).
+- Milestones 1-3: gap closure and hardening done, see the entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0010](adr/0010-gap-closure-m1-m3.md).
 - Next: milestone 4 (checks L01-L06 and N01-N08 by language model). Update [plan.md](plan.md), [CHANGELOG.md](CHANGELOG.md) and the ADRs when you finish it.
 - Label status: 91 selected items, 0 approved labels, `evaluation_ready=false`. **Accuracy is "nicht gemessen"** until a reviewer approves labels in `data/ground_truth.json`. The 41 D86 items are outside the measurable coverage (GAEB 90 is not importable yet).
 - At hand-over: 399 backend tests (pytest) and 76 frontend tests (vitest) are green.
@@ -34,6 +35,8 @@ Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requ
 | Backend tests | `backend/tests/` (`builders.py` shared builders, `excel_builders.py` xlsx builders, `test_excel_import.py`, `test_rules.py` R01-R04 and registry, `test_rules_r05_r10.py`, `test_similarity.py`, `test_evaluation.py`, `fixtures/` synthetic only) |
 | Frontend | `frontend/src/` (`components/FindingsPanel.tsx`, `BoqExplorer.tsx`, `ImportLogPanel.tsx`, `ExcelMappingPanel.tsx`) |
 | Build workflow (planner, developer, tester, reviewer, release) | [WORKFLOW.md](WORKFLOW.md), `.claude/workflows/milestone.js` |
+
+Upload-test addition (21 November2026): [XML/Excel test guide](../upload_test_data.md), `data/upload_tests/` (15XML+5XLSX), and [external benchmark research](../risk_benchmarks.md). Fixtures were exercised against the current local API in isolated caches. Source/ground-truth files and milestone completion state are unchanged; official indexed/X84 compatibility cases are documented, not fixed by this addition.
 
 ## Decisions (ADRs)
 

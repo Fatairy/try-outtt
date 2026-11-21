@@ -106,9 +106,25 @@ export interface Project {
   preliminary_remarks: string[];
 }
 
+export type ReviewStatus = "open" | "confirmed" | "rejected";
+
+/** The estimator's decision on one finding (F2.5). */
+export interface FindingReview {
+  status: ReviewStatus;
+  comment: string;
+  updated_at: string | null;
+}
+
+export interface FindingReviewUpdate {
+  status: ReviewStatus;
+  comment: string;
+}
+
 export interface AnalysisResult {
   project: Project;
   nodes: BoQNode[];
   items: Item[];
   findings: Finding[];
+  /** By finding id; a finding without an entry is still open. */
+  reviews?: Record<string, FindingReview>;
 }

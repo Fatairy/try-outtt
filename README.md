@@ -10,6 +10,7 @@ Requirements: [uv](https://docs.astral.sh/uv/) (Python 3.11+) and Node.js with n
 make install     # uv sync + npm --prefix frontend install
 make dev         # backend on :8000, UI on http://127.0.0.1:5173 (proxies /api to the backend)
 make test        # backend tests (pytest) and frontend tests (vitest)
+make e2e         # browser test (Playwright) with its own backend and frontend
 make evaluate    # rule findings against the approved labels of the reviewed subset
 make excel-sample  # trial-run Excel file derived from a real X83 (git-ignored cache/samples/)
 ```
@@ -23,9 +24,12 @@ uv run python scripts/dev.py            # starts backend and frontend, Ctrl+C st
 uv run python -m pytest                 # backend tests
 npm --prefix frontend test              # frontend tests
 npm --prefix frontend run build         # type check and production build
+npm --prefix frontend run test:e2e      # browser test, same as make e2e
 uv run python scripts/evaluate.py       # evaluation, same as make evaluate
 uv run python scripts/make_excel_sample.py   # same as make excel-sample
 ```
+
+**Browser test (`make e2e`).** On first use install the browser once: `npx --prefix frontend playwright install chromium`. The test starts its own backend (port 8100, data in the git-ignored `cache/e2e`) and its own frontend (port 5174), so it does not interfere with `make dev`. It uploads real files from `Challenge A Dataset/` (X83 and an Excel file derived from it with `scripts/make_excel_sample.py`), checks the import log, the findings, filters, the jump to the quoted text, rating a finding and the German error for a faulty file. Without the dataset folder the tests that need it are skipped with a German reason; the faulty-file test still runs.
 
 `python -m pytest` and `python -m uvicorn` are used on purpose: some Windows policies block the generated `pytest.exe` and `uvicorn.exe` launchers.
 
@@ -35,7 +39,8 @@ Open http://127.0.0.1:5173, choose a GAEB XML or Excel file and press "Importier
 
 - Input data: `Dataset/Challenge A Dataset/` (the 44 original files; also accepted at `Challenge A Dataset/`). Originals are never modified and are ignored by Git. The real-file tests read from there and are skipped with a clear reason if the folder is missing.
 - Application data lives in `cache/` (SQLite database and stored uploads). Override with `BOQ_DATA_DIR` in `.env`. `cache/`, `uploads/`, `.env` and `*.sqlite3` are ignored by Git.
-- Nothing leaves the machine: no language model is used in this milestone. BoQ content is never written to logs (only IDs, counts and durations).
+- Nothing leaves the machine: no language model is used in this milestone. BoQ content is never written to logs (only IDs, counts and durations); the same holds for the comments on findings.
+- Damaged or truncated GAEB XML files are imported partially: everything before the damage stays visible, the import log names the damage under "Nicht lesbare Stellen" and the badge reads "Import unvollständig". A file without any readable item, or a file that is not GAEB, is rejected with a German message.
 - Upload limit: 25 MB (`BOQ_MAX_UPLOAD_BYTES`).
 
 ## API (backend, port 8000)
@@ -45,10 +50,15 @@ Open http://127.0.0.1:5173, choose a GAEB XML or Excel file and press "Importier
 | `POST /api/projects` (multipart field `file`, optional field `mapping` = JSON column mapping, Excel only) | Import and check a GAEB XML or Excel file; returns the analysis result |
 | `POST /api/excel/preview` (multipart field `file`, optional `sheet`, `header_row`) | Sheets, detected header row, columns with samples and proposed mapping of an Excel file; stores nothing |
 | `GET /api/projects/{id}` | Stored analysis result, 404 if unknown |
-| `DELETE /api/projects/{id}` | Delete project, analysis and stored upload |
+| `PUT /api/projects/{id}/findings/{finding_id}/review` (JSON `{"status": "open"\|"confirmed"\|"rejected", "comment": "…"}`, comment up to 2,000 characters) | Confirm, reject or comment on a finding; stored per project and returned as `reviews` by `GET /api/projects/{id}` |
+| `DELETE /api/projects/{id}` | Delete project, analysis, reviews and stored upload |
 | `GET /api/health` | Liveness check |
 
-Faulty files return 422 with a German message (413 if too large); a rule that fails is reported as an import warning and the other results stay visible.
+Faulty files return 422 with a German message (413 if too large); a rule that fails is reported as an import warning and the other results stay visible. A damaged GAEB XML file with readable items returns 200 with the readable part and an entry under unreadable passages.
+
+## Befunde bewerten
+
+Jede Karte in den Prüfungsergebnissen hat die Schaltflächen **Bestätigen**, **Ablehnen** und **Zurücksetzen** sowie ein Feld **Kommentar** (bis 2.000 Zeichen) mit **Kommentar speichern**. Status und Kommentar werden je Projekt in SQLite gespeichert und bleiben nach einem Neustart erhalten. Abgelehnte Befunde bleiben in der Liste, sind aber deutlich markiert (Abzeichen „Abgelehnt“, abgeblendet, Begründung durchgestrichen). Der Filter **Bewertung** blendet sie aus („Ohne abgelehnte“) oder zeigt nur offene, bestätigte oder abgelehnte Befunde. Abgelehnte Befunde werden in einem späteren Schritt (Risikobericht, Milestone 5) aus dem Bericht ausgenommen; ein Bericht existiert noch nicht. Ein erneuter Import derselben Datei legt ein neues Projekt an, dort sind alle Befunde wieder offen.
 
 ## Regeln R01–R10
 
@@ -67,7 +77,7 @@ R05 bis R10 (Milestone 2), jede Regel eine eigene Funktion in `backend/app/rules
 
 „Ähnlich“ (R07, R08, R09) heißt: gleiche Zahlen im Text (so sind DN 100 und DN 150 keine Dubletten), gleiche Einheit und ein Kurztext mit mindestens 90 % Übereinstimmung (`SIMILAR_SHORT_TEXT_RATIO = 0.9`). Der Vergleichswert ist der Median der ähnlichen Gruppe; er wird im Code berechnet. Alle Zahlen stammen aus der hochgeladenen Datei.
 
-**R06 ohne Codeänderung erweitern:** Die Datei `backend/app/rules/config/r06_unit_fit.json` ist eine Liste von Einträgen mit `trade`, `keywords`, `exclude_keywords`, `forbidden_units` und `expected` (deutscher Text für die Begründung). Einen Eintrag ergänzen, Backend neu starten, fertig. Eine fehlende oder fehlerhafte Datei lässt nur R06 ausfallen; das LV und die übrigen Ergebnisse bleiben sichtbar, der Import zeigt eine Warnung.
+**R06 ohne Codeänderung erweitern:** Die Datei `backend/app/rules/config/r06_unit_fit.json` ist eine Liste von Einträgen mit `trade`, `keywords`, `exclude_keywords`, `forbidden_units` und `expected` (deutscher Text für die Begründung). Einen Eintrag ergänzen, Backend neu starten, fertig (die Datei wird beim Start gelesen und gemerkt). Der Eintrag für Betonstahl überspringt Positionen mit Formulierungen wie „inkl. Bewehrung“ oder „ohne Bewehrung“ (`exclude_keywords`), damit Stahlbeton in m³ nicht als Fehler gemeldet wird. Eine fehlende oder fehlerhafte Datei lässt nur R06 ausfallen; das LV und die übrigen Ergebnisse bleiben sichtbar, der Import zeigt eine Warnung.
 
 R09 und R10 zeigen auf den mitgelieferten X83-Dateien keine Befunde (unbepreist). Getestet werden sie mit der klar als synthetisch markierten Datei `backend/tests/fixtures/synthetic_r09_r10_x84.xml`.
 
@@ -90,15 +100,15 @@ Unterstützt werden `.xlsx` und `.xlsm` (maximal 25 MB). `.xls` und CSV werden m
 | GP | gp, gesamtpreis, gesamtbetrag, gpreis, betrag |
 | Positionsart | art, positionsart, postyp, positionstyp |
 
-**Gliederung aus der OZ.** Eine Zeile, deren OZ (an den Punkten getrennt) der Anfang der OZ einer späteren Zeile ist, ist ein Titel (`01`) oder Untertitel (`01.01`); Positionen gehören zum tiefsten passenden Titel. Es gibt kein Los. Steht in einer Titelzeile ein Betrag in der GP-Spalte, wird er als Titelsumme übernommen (R04 vergleicht ihn mit der Summe der Positionen). Positionen vor dem ersten Titel haben keinen Titel.
+**Gliederung aus der OZ.** Eine Zeile, deren OZ (an den Punkten getrennt) der Anfang der OZ einer späteren Zeile ist, ist ein Titel (`01`) oder Untertitel (`01.01`); Positionen gehören zum tiefsten passenden Titel. Führende Nullen zählen beim Vergleich nicht (`1`, `01` und `001` sind derselbe Titel; die angezeigte OZ bleibt unverändert), Buchstaben werden ohne Beachtung der Groß-/Kleinschreibung verglichen. Es gibt kein Los. Findet eine Position in einem Blatt mit Titeln keinen passenden Titel, meldet das Importprotokoll das einmal gesammelt („Positionen ohne zugehörigen Titel“). Eine nummerierte Zeile ohne Menge, Einheit, EP und GP, die weniger OZ-Stufen hat als die tiefste Zeile mit Menge oder Einheit (z. B. ein „02 Außenanlagen“ am Ende des Blatts), wird als Titel ohne Positionen gelesen und mit „Titel 02 enthält keine Positionen.“ gemeldet; Zeilen auf Positionstiefe bleiben Positionen, damit R01 sie prüfen kann. Steht in einer Titelzeile ein Betrag in der GP-Spalte, wird er als Titelsumme übernommen (R04 vergleicht ihn mit der Summe der Positionen). Positionen vor dem ersten Titel haben keinen Titel.
 
 **Vorbemerkungen.** Zeilen ohne OZ mit Text (Kurz- oder Langtext) sind Vorbemerkungen des zuletzt gelesenen Titels, vor dem ersten Titel des gesamten LV. Zeilen ohne OZ mit Menge oder Preisen (z. B. Summenzeilen) werden übersprungen und als Warnung gemeldet.
 
-**Zahlen.** Deutsche Schreibweise `1.234,56`, `12,5`, `12,50 €`; echte Excel-Zahlen werden ohne Gleitkomma-Rundung gelesen. `1.234` ohne Komma gilt als Tausenderpunkt (1234) und erzeugt eine Warnung im Importprotokoll. Eine **leere Zelle ist unbekannt und nie 0**; eine ausdrückliche 0 bleibt 0. Text, der keine Zahl ist (z. B. „ca. 5“), steht mit Zeilennummer unter „Nicht lesbare Stellen“ und wird nicht verwendet; die übrigen Positionen bleiben erhalten. Formeln ohne gespeicherten Wert (Datei nie in Excel geöffnet) gelten als unbekannt und werden gemeldet.
+**Zahlen.** Deutsche Schreibweise `1.234,56`, `12,5`, `12,50 €`; echte Excel-Zahlen werden ohne Gleitkomma-Rundung gelesen. `1.234` ohne Komma gilt als Tausenderpunkt (1234) und erzeugt eine Warnung im Importprotokoll. Eine **leere Zelle ist unbekannt und nie 0**; eine ausdrückliche 0 bleibt 0. Text, der keine Zahl ist (z. B. „ca. 5“), steht mit Zeilennummer unter „Nicht lesbare Stellen“ und wird nicht verwendet; die übrigen Positionen bleiben erhalten. Formeln ohne gespeicherten Wert (Datei nie in Excel geöffnet) gelten als unbekannt und werden gemeldet; die Datei wird dafür nur ein zweites Mal gelesen, wenn sie überhaupt Formeln enthält.
 
 **Positionsart.** Text mit „Bedarf“ oder „Eventual“ ist eine Bedarfsposition (nicht in der LV-Summe), mit „Wahl“ oder „Alternativ“ eine Wahlposition (in der LV-Summe), sonst eine normale Position.
 
-**Hinweise und Grenzen.** Die OZ-Spalte sollte als Text formatiert sein: Excel macht aus `01.10` sonst die Zahl 1,1. Pro Blatt werden höchstens 50.000 Zeilen gelesen (sonst Warnung). Ein Excel-Feld fasst höchstens 32.767 Zeichen. Eine Position, deren OZ der Anfang einer späteren OZ ist (z. B. `01.0010` und `01.0010.01`), wird als Titel gelesen; dafür gibt es keine Zuordnung.
+**Hinweise und Grenzen.** Die OZ-Spalte sollte als Text formatiert sein: Excel macht aus `01.10` sonst die Zahl 1,1. Das Importprotokoll warnt gesammelt, wenn OZ-Zellen als Zahl mit Nachkommastellen gespeichert sind (ganze Zahlen wie `1` sind unkritisch). Pro Blatt werden höchstens 50.000 Zeilen gelesen (sonst Warnung). Ein Excel-Feld fasst höchstens 32.767 Zeichen. Eine Position, deren OZ der Anfang einer späteren OZ ist (z. B. `01.0010` und `01.0010.01`), wird als Titel gelesen; dafür gibt es keine Zuordnung.
 
 **Probelauf ohne eigene Excel-Datei.** `make excel-sample` (oder `uv run python scripts/make_excel_sample.py [Pfad-zur-X83]`) schreibt aus `GAEB-[PROJEKT_004].X83` die Datei `cache/samples/GAEB-[PROJEKT_004].xlsx` (Spalten OZ, Kurztext, Langtext, Menge, Einheit, EP, GP, Positionsart, zwei Zeilen vor der Kopfzeile). Der Ordner `cache/` ist von Git ausgeschlossen; die Datei enthält NDA-Daten und wird nie eingecheckt.
 
@@ -145,3 +155,9 @@ Required environment variables: `TESSERACT_BASE_URL` (without trailing `/v1`, be
 Paste this first message into Kimi:
 
 > Follow CLAUDE.md and read docs/requirements.md, docs/check_catalouge.md and docs/data_inventory.md. Follow docs/ground_truth_plan.md for evaluation; the primary ground truth is a reviewed subset of existing data. Work in this Mechatum directory. The real data is in Challenge A Dataset/, and data/ground_truth.json is a draft for the 91-item selection with no approved labels yet. Do not treat unknown items as correct or create a synthetic primary ground truth. Propose the first narrow GAEB upload-to-findings package using GAEB-[PROJEKT_004].X83, with parser checks and focused rule fixtures. State missing prerequisites and how tests will run. Wait for my approval of that package before implementing it.
+
+## Upload-test data and external benchmark research
+
+`data/upload_tests/` now contains15 XML files and5 XLSX workbooks: unchanged real aliases, official GAEB examples, clean/priced/error fixtures and a2,000-item load case. Start with [the upload-test guide](docs/upload_test_data.md). The manual-mapping workbook needs LV/header3/A–H mapping.
+
+[Risk-benchmark research](docs/risk_benchmarks.md) describes the adjacent CUAD/ContractNLI labelled samples under `data/external/risk_benchmarks/`. No exact open German BoQ risk-severity benchmark was verified. Original data and the91-item ground-truth selection are unchanged.

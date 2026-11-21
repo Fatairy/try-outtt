@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatCurrency, formatDecimal, itemTypeLabels } from "../format";
-import type { BoQNode, Item } from "../types";
+import type { BoQNode, Item, ItemType } from "../types";
 import { HighlightedText } from "./HighlightedText";
 
 interface Props {
@@ -25,6 +25,9 @@ function buildTree(nodes: BoQNode[]): TreeEntry[] {
   }
   return roots;
 }
+
+const ALL_TYPES = "all";
+const itemTypes: ItemType[] = ["normal", "contingency", "alternative"];
 
 const kindLabels = { lot: "Los", title: "Titel", subtitle: "Untertitel" } as const;
 
@@ -80,6 +83,7 @@ function TreeNodes({
 export function BoqExplorer({ nodes, items, focusItemId, focusQuote }: Props) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<ItemType | typeof ALL_TYPES>(ALL_TYPES);
   const tree = useMemo(() => buildTree(nodes), [nodes]);
   const selectedNode = nodes.find((node) => node.id === selectedNodeId);
 
@@ -103,13 +107,14 @@ export function BoqExplorer({ nodes, items, focusItemId, focusQuote }: Props) {
     const needle = search.trim().toLocaleLowerCase("de-DE");
     return items.filter((item) => {
       if (includedNodes && (!item.node_id || !includedNodes.has(item.node_id))) return false;
+      if (typeFilter !== ALL_TYPES && item.item_type !== typeFilter) return false;
       if (!needle) return true;
       return [item.oz, item.short_text, item.long_text, item.unit ?? ""]
         .join(" ")
         .toLocaleLowerCase("de-DE")
         .includes(needle);
     });
-  }, [includedNodes, items, search]);
+  }, [includedNodes, items, search, typeFilter]);
 
   useEffect(() => {
     if (!focusItemId) return;
@@ -141,6 +146,20 @@ export function BoqExplorer({ nodes, items, focusItemId, focusQuote }: Props) {
               onChange={(event) => setSearch(event.target.value)}
               placeholder="OZ, Kurztext oder Langtext suchen …"
             />
+          </label>
+          <label className="type-filter">
+            <span>Positionsart</span>
+            <select
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value as ItemType | typeof ALL_TYPES)}
+            >
+              <option value={ALL_TYPES}>Alle</option>
+              {itemTypes.map((type) => (
+                <option key={type} value={type}>
+                  {itemTypeLabels[type]}
+                </option>
+              ))}
+            </select>
           </label>
           <span>
             {formatDecimal(filteredItems.length.toString(), 0)} von{" "}
@@ -219,7 +238,7 @@ export function BoqExplorer({ nodes, items, focusItemId, focusQuote }: Props) {
             </tbody>
           </table>
           {filteredItems.length === 0 && (
-            <p className="empty-state">Keine Positionen passen zu Suche und Titelfilter.</p>
+            <p className="empty-state">Keine Positionen passen zu Suche und Filtern.</p>
           )}
         </div>
       </div>

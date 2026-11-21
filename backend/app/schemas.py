@@ -1,9 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 
 class NodeKind(StrEnum):
@@ -173,8 +173,34 @@ class BoQDocument(BaseModel):
     preliminary_remarks: list[str] = Field(default_factory=list)
 
 
+class ReviewStatus(StrEnum):
+    OPEN = "open"
+    CONFIRMED = "confirmed"
+    REJECTED = "rejected"
+
+
+MAX_REVIEW_COMMENT = 2000
+
+
+class FindingReview(BaseModel):
+    """The estimator's decision on one finding of a project (F2.5)."""
+
+    status: ReviewStatus = ReviewStatus.OPEN
+    comment: str = Field(default="", max_length=MAX_REVIEW_COMMENT)
+    updated_at: datetime | None = None
+
+
+class FindingReviewUpdate(BaseModel):
+    status: ReviewStatus
+    comment: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=MAX_REVIEW_COMMENT)
+    ] = ""
+
+
 class AnalysisResult(BaseModel):
     project: Project
     nodes: list[BoQNode]
     items: list[Item]
     findings: list[Finding]
+    # By finding id. Findings without an entry are still open.
+    reviews: dict[str, FindingReview] = Field(default_factory=dict)

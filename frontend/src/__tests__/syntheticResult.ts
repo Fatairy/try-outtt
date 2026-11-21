@@ -157,6 +157,7 @@ export const syntheticResult: AnalysisResult = {
       category: "change_order",
     }),
   ],
+  reviews: {},
 };
 
 // Synthetic findings of the milestone-2 rules, kept apart from `syntheticResult` so that the

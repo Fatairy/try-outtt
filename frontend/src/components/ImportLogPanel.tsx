@@ -29,6 +29,7 @@ function IssueList({ issues }: { issues: ImportIssue[] }) {
 }
 
 export function ImportLogPanel({ log, remarks }: Props) {
+  const incomplete = log.unreadable.length > 0;
   return (
     <section className="import-log" aria-labelledby="import-log-title">
       <div className="section-heading compact">
@@ -36,7 +37,11 @@ export function ImportLogPanel({ log, remarks }: Props) {
           <span className="step-label">Schritt 2 · Importprotokoll</span>
           <h2 id="import-log-title">Leistungsverzeichnis eingelesen</h2>
         </div>
-        <span className="status-badge success">Import abgeschlossen</span>
+        {incomplete ? (
+          <span className="status-badge warning">Import unvollständig</span>
+        ) : (
+          <span className="status-badge success">Import abgeschlossen</span>
+        )}
       </div>
       <div className="metric-grid">
         <div className="metric">

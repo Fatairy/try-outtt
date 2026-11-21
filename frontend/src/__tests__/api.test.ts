@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isExcelFile, previewExcel, uploadBoq } from "../api";
+import { isExcelFile, previewExcel, reviewFinding, uploadBoq } from "../api";
 import type { ExcelMapping } from "../types";
 
 const fetchMock = vi.fn();
@@ -63,6 +63,29 @@ describe("previewExcel", () => {
       new Response(JSON.stringify({ detail: "Die Datei „x.xlsx“ ist leer." }), { status: 422 }),
     );
     await expect(previewExcel(new File([], "x.xlsx"))).rejects.toThrow("Die Datei „x.xlsx“ ist leer.");
+  });
+});
+
+describe("reviewFinding", () => {
+  it("sends the review as JSON with PUT and returns the stored review", async () => {
+    const stored = { status: "rejected", comment: "bereits geklärt", updated_at: "2026-01-01T00:00:00Z" };
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(stored), { status: 200 }));
+    const result = await reviewFinding("p 1", "f/1", { status: "rejected", comment: "bereits geklärt" });
+    expect(result).toEqual(stored);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/projects/p%201/findings/f%2F1/review");
+    expect(init.method).toBe("PUT");
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(init.body as string)).toEqual({ status: "rejected", comment: "bereits geklärt" });
+  });
+
+  it("throws the German detail of a 404", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "Der Befund wurde nicht gefunden." }), { status: 404 }),
+    );
+    await expect(reviewFinding("p", "f", { status: "open", comment: "" })).rejects.toThrow(
+      "Der Befund wurde nicht gefunden.",
+    );
   });
 });
 

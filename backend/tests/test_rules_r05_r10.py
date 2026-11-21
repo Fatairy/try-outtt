@@ -88,6 +88,14 @@ def test_r05_does_not_hit_empty_long_text_on_real_files(real_documents, name):
 BETONSTAHL = "Betonstahl BSt 500 liefern und einbauen"
 
 
+@pytest.fixture(autouse=True)
+def _fresh_r06_config():
+    """load_config is lru_cached per path; every test starts and ends with an empty cache."""
+    r06.load_config.cache_clear()
+    yield
+    r06.load_config.cache_clear()
+
+
 def test_r06_hits_reinforcing_steel_measured_in_cubic_metres():
     document = make_document([make_item("01.0001", short_text=BETONSTAHL, unit="m3")])
     (finding,) = run(document, "R06")
@@ -136,6 +144,59 @@ def test_r06_does_not_hit_excluded_concrete_works_in_square_metres():
     ):
         document = make_document([make_item("01.0001", short_text=text, unit="m2")])
         assert run(document, "R06") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Stahlbetonwand C30/37, d=24 cm, inkl. Bewehrung",
+        "Stahlbetondecke C25/30 einschl. Bewehrung",
+        "Stahlbetonstütze C30/37 einschließlich Bewehrung",
+        "Ortbeton C25/30 ohne Bewehrung",
+    ],
+)
+def test_r06_does_not_hit_concrete_items_that_include_reinforcement(text):
+    # "Bewehrung" only names a component of the concrete item; the concrete is rightly in m³.
+    document = make_document([make_item("01.0001", short_text=text, unit="m³")])
+    assert run(document, "R06") == []
+
+
+def test_r06_does_not_hit_concrete_with_reinforcement_phrase_in_the_long_text():
+    document = make_document(
+        [
+            make_item(
+                "01.0001",
+                short_text="Stahlbetonwand C30/37, d=24 cm",
+                long_text="Wand schalen und betonieren, Preis inkl. Bewehrung nach Statik.",
+                unit="m3",
+            )
+        ]
+    )
+    assert run(document, "R06") == []
+
+
+def test_r06_still_hits_reinforcement_item_in_m3():
+    document = make_document(
+        [
+            make_item(
+                "01.0001",
+                short_text="Bewehrung liefern und einbauen, Betonstahl B500B",
+                unit="m³",
+            )
+        ]
+    )
+    (finding,) = run(document, "R06")
+    assert finding.item_numbers == ["01.0001"]
+    assert "Betonstahl wird nach Gewicht" in finding.reasoning
+
+
+def test_r06_still_hits_concrete_with_included_reinforcement_in_square_metres():
+    # The exclusions only silence the reinforcement entry; the concrete entry still applies.
+    document = make_document(
+        [make_item("01.0001", short_text="Ortbeton C25/30 Wand, inkl. Bewehrung", unit="m²")]
+    )
+    (finding,) = run(document, "R06")
+    assert "Volumen (m³)" in finding.reasoning
 
 
 def test_r06_does_not_hit_concrete_in_cubic_metres():

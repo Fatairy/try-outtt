@@ -1,4 +1,4 @@
-.PHONY: dev install test evaluate excel-sample
+.PHONY: dev install test e2e evaluate excel-sample
 
 # One command to start backend (port 8000) and frontend (port 5173).
 dev:
@@ -14,6 +14,12 @@ install:
 test:
 	uv run python -m pytest
 	npm --prefix frontend test
+
+# Browser test (Playwright): starts its own backend (port 8100, data in cache/e2e) and frontend
+# (port 5174), uploads real files from the dataset and walks through upload -> findings.
+# First use: npx --prefix frontend playwright install chromium
+e2e:
+	npm --prefix frontend run test:e2e
 
 # Rule findings against the approved labels of the reviewed subset (data/ground_truth.json).
 # Prints "Genauigkeit nicht gemessen" as long as no approved labels exist.

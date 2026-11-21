@@ -9,6 +9,8 @@ Benchmark: at the end the application runs without errors in front of
 an audience.
  
 ## Documents and current inputs
+- docs/upload_test_data.md: 15 XML and 5 XLSX upload fixtures in data/upload_tests/, with expected results and compatibility cases.
+- docs/risk_benchmarks.md: verified external labelled samples and task-fit limits; these do not replace the real-data BoQ ground truth.
 - docs/claude/README.md: START HERE. Team handover: current milestone state, ADRs (docs/claude/adr/), milestone plans (docs/claude/plans/), changelog. Update it when you change direction.
 - docs/requirements.md: extracted requirements F1.1 to F5.4 (26 total).
 - docs/check_catalouge.md: canonical check catalogue, R01-R10, L01-L06, N01-N08.

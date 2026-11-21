@@ -209,6 +209,38 @@ def test_a_title_scope_positive_is_matched_by_a_finding_inside_the_title():
     assert run_evaluation(truth, [finding("R03", ITEMS[3])]).true_positives == 0
 
 
+def test_a_title_label_resolves_the_same_items_for_blank_oz_and_manifest_oz_parts():
+    """Document side (OZ with blanks) and manifest side (no oz_parts) use one OZ split."""
+    blank_items = [
+        synthetic_item(" 01 .0001", "x1"),
+        synthetic_item(" 01 .0002", "x2"),
+        synthetic_item("02.0001", "x4"),
+    ]
+    entries = [
+        {
+            "item_ref": f"GTI-{index}",
+            "source_id": SOURCE,
+            "oz": item.oz,  # deliberately without oz_parts: the fallback must split the same way
+            "source_locator": {"kind": "xml_item_id", "xml_id": item.source_id},
+            "review_status": "pending",
+        }
+        for index, item in enumerate(blank_items, start=1)
+    ]
+    base = manifest()
+    base["items"] = entries
+    truth = ground_truth(
+        label(scope="title", title_rno="01", item_refs=[], check_id="R03", exhaustive=False)
+    )
+    analyses = {
+        SOURCE: SourceAnalysis(
+            items=blank_items, findings=[finding("R03", blank_items[0], blank_items[1])]
+        )
+    }
+    report = evaluate(truth, base, analyses)
+    assert report.true_positives == 1
+    assert report.unreviewed_items == 1  # only title 02 stays outside the reviewed title scope
+
+
 def test_a_document_scope_positive_is_matched_by_any_finding_of_the_check():
     truth = ground_truth(label(scope="document", item_refs=[], check_id="R03"))
     assert run_evaluation(truth, [finding("R03", ITEMS[3])]).true_positives == 1

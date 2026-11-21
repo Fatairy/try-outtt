@@ -1,6 +1,13 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { formatDecimal, formatPercent, severityLabels } from "../format";
-import type { BoQNode, Finding, Item } from "../types";
+import type {
+  BoQNode,
+  Finding,
+  FindingReview,
+  FindingReviewUpdate,
+  Item,
+  ReviewStatus,
+} from "../types";
 
 const checkNames: Record<string, string> = {
   R01: "Menge prüfen",
@@ -36,13 +43,167 @@ const severityFilterLabels = { high: "hoch", medium: "mittel", low: "niedrig" } 
 
 const severityOrder = { high: 0, medium: 1, low: 2 } as const;
 
+const reviewLabels: Record<ReviewStatus, string> = {
+  open: "Offen",
+  confirmed: "Bestätigt",
+  rejected: "Abgelehnt",
+};
+
+const MAX_COMMENT_LENGTH = 2000;
+const SAVE_FAILED = "Die Bewertung konnte nicht gespeichert werden.";
+
 const ALL = "all";
+const NOT_REJECTED = "not_rejected";
 
 interface Props {
   findings: Finding[];
   nodes: BoQNode[];
   items: Item[];
+  /** Decisions by finding id; a finding without an entry is open. */
+  reviews: Record<string, FindingReview>;
+  /** Saves a decision. A rejected promise shows an inline error on the card. */
+  onReview: (findingId: string, update: FindingReviewUpdate) => Promise<void>;
   onJump: (itemId: string, quote: string) => void;
+}
+
+interface CardProps {
+  finding: Finding;
+  review: FindingReview | undefined;
+  onReview: Props["onReview"];
+  onJump: Props["onJump"];
+}
+
+/** One finding with its confirm/reject/comment controls (F2.5). */
+function FindingCard({ finding, review, onReview, onJump }: CardProps) {
+  const status = review?.status ?? "open";
+  const storedComment = review?.comment ?? "";
+  const [draft, setDraft] = useState(storedComment);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  // A stored comment that arrives from outside (reload, other save) replaces the draft.
+  useEffect(() => {
+    setDraft(storedComment);
+  }, [storedComment]);
+
+  async function save(update: FindingReviewUpdate) {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onReview(finding.id, update);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const commentId = `comment-${finding.id}`;
+  return (
+    <article
+      className={`finding-card severity-${finding.severity} review-${status}`}
+      id={`finding-${finding.id}`}
+    >
+      <div className="finding-topline">
+        <div>
+          <span className="check-id">{finding.check_id}</span>
+          <strong>{checkNames[finding.check_id] ?? "Prüfung"}</strong>
+        </div>
+        <div className="finding-badges">
+          <span className={`review-badge ${status}`}>{reviewLabels[status]}</span>
+          <span className={`severity-badge ${finding.severity}`}>
+            {severityLabels[finding.severity]}
+          </span>
+        </div>
+      </div>
+      <p className="finding-reasoning">{finding.reasoning}</p>
+      <blockquote>„{finding.quote}“</blockquote>
+      <dl className="finding-meta">
+        <div>
+          <dt>Ordnungszahl(en)</dt>
+          <dd>{finding.item_numbers.join(", ")}</dd>
+        </div>
+        <div>
+          <dt>Kategorie</dt>
+          <dd>{categoryLabels[finding.category]}</dd>
+        </div>
+        <div>
+          <dt>Maßnahme</dt>
+          <dd>{actionLabels[finding.action]}</dd>
+        </div>
+        <div>
+          <dt>Wertanteil</dt>
+          <dd>{formatPercent(finding.value_share)}</dd>
+        </div>
+        <div>
+          <dt>Quelle</dt>
+          <dd>{sourceLabels[finding.source]}</dd>
+        </div>
+      </dl>
+      {finding.item_ids.length > 0 && (
+        <button
+          className="source-link"
+          type="button"
+          onClick={() => onJump(finding.item_ids[0], finding.quote)}
+        >
+          Position und Textstelle anzeigen →
+        </button>
+      )}
+      <div className="review-controls" role="group" aria-label="Befund bewerten">
+        <div className="review-buttons">
+          <button
+            type="button"
+            className="secondary-button"
+            aria-pressed={status === "confirmed"}
+            disabled={saving}
+            onClick={() => save({ status: "confirmed", comment: draft })}
+          >
+            Bestätigen
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            aria-pressed={status === "rejected"}
+            disabled={saving}
+            onClick={() => save({ status: "rejected", comment: draft })}
+          >
+            Ablehnen
+          </button>
+          <button
+            type="button"
+            className="text-button"
+            disabled={saving}
+            onClick={() => save({ status: "open", comment: "" })}
+          >
+            Zurücksetzen
+          </button>
+        </div>
+        <label htmlFor={commentId} className="review-comment">
+          <span>Kommentar</span>
+          <textarea
+            id={commentId}
+            rows={2}
+            maxLength={MAX_COMMENT_LENGTH}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={saving}
+          onClick={() => save({ status, comment: draft })}
+        >
+          Kommentar speichern
+        </button>
+        {failed && (
+          <p className="review-error" role="alert">
+            {SAVE_FAILED}
+          </p>
+        )}
+      </div>
+    </article>
+  );
 }
 
 interface TitleOption {
@@ -85,12 +246,13 @@ function withDescendants(nodes: BoQNode[], nodeId: string): Set<string> {
   return included;
 }
 
-export function FindingsPanel({ findings, nodes, items, onJump }: Props) {
+export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJump }: Props) {
   const idPrefix = useId();
   const [category, setCategory] = useState(ALL);
   const [severity, setSeverity] = useState(ALL);
   const [titleId, setTitleId] = useState(ALL);
   const [source, setSource] = useState(ALL);
+  const [reviewFilter, setReviewFilter] = useState(ALL);
 
   const titles = useMemo(() => orderedTitles(nodes), [nodes]);
   const nodeOfItem = useMemo(() => new Map(items.map((item) => [item.id, item.node_id])), [items]);
@@ -101,6 +263,11 @@ export function FindingsPanel({ findings, nodes, items, onJump }: Props) {
       if (category !== ALL && finding.category !== category) return false;
       if (severity !== ALL && finding.severity !== severity) return false;
       if (source !== ALL && finding.source !== source) return false;
+      const status = reviews[finding.id]?.status ?? "open";
+      if (reviewFilter === NOT_REJECTED && status === "rejected") return false;
+      if (reviewFilter !== ALL && reviewFilter !== NOT_REJECTED && status !== reviewFilter) {
+        return false;
+      }
       if (allowedNodes) {
         const inTitle = finding.item_ids.some((itemId) => {
           const nodeId = nodeOfItem.get(itemId);
@@ -116,16 +283,21 @@ export function FindingsPanel({ findings, nodes, items, onJump }: Props) {
       const shareDifference = Number(b.value_share ?? -1) - Number(a.value_share ?? -1);
       return shareDifference || a.check_id.localeCompare(b.check_id);
     });
-  }, [category, findings, nodeOfItem, nodes, severity, source, titleId]);
+  }, [category, findings, nodeOfItem, nodes, reviewFilter, reviews, severity, source, titleId]);
 
   const filtersActive =
-    category !== ALL || severity !== ALL || titleId !== ALL || source !== ALL;
+    category !== ALL ||
+    severity !== ALL ||
+    titleId !== ALL ||
+    source !== ALL ||
+    reviewFilter !== ALL;
 
   function resetFilters() {
     setCategory(ALL);
     setSeverity(ALL);
     setTitleId(ALL);
     setSource(ALL);
+    setReviewFilter(ALL);
   }
 
   return (
@@ -200,6 +372,20 @@ export function FindingsPanel({ findings, nodes, items, onJump }: Props) {
                 <option value="model">{sourceLabels.model}</option>
               </select>
             </label>
+            <label htmlFor={`${idPrefix}-review`}>
+              <span>Bewertung</span>
+              <select
+                id={`${idPrefix}-review`}
+                value={reviewFilter}
+                onChange={(event) => setReviewFilter(event.target.value)}
+              >
+                <option value={ALL}>Alle</option>
+                <option value={NOT_REJECTED}>Ohne abgelehnte</option>
+                <option value="open">{reviewLabels.open}</option>
+                <option value="confirmed">{reviewLabels.confirmed}</option>
+                <option value="rejected">{reviewLabels.rejected}</option>
+              </select>
+            </label>
             <div className="filter-summary">
               <span role="status">
                 {formatDecimal(visible.length.toString(), 0)} von{" "}
@@ -221,50 +407,13 @@ export function FindingsPanel({ findings, nodes, items, onJump }: Props) {
           ) : (
             <div className="finding-list">
               {visible.map((finding) => (
-                <article className={`finding-card severity-${finding.severity}`} key={finding.id}>
-                  <div className="finding-topline">
-                    <div>
-                      <span className="check-id">{finding.check_id}</span>
-                      <strong>{checkNames[finding.check_id] ?? "Prüfung"}</strong>
-                    </div>
-                    <span className={`severity-badge ${finding.severity}`}>
-                      {severityLabels[finding.severity]}
-                    </span>
-                  </div>
-                  <p className="finding-reasoning">{finding.reasoning}</p>
-                  <blockquote>„{finding.quote}“</blockquote>
-                  <dl className="finding-meta">
-                    <div>
-                      <dt>Ordnungszahl(en)</dt>
-                      <dd>{finding.item_numbers.join(", ")}</dd>
-                    </div>
-                    <div>
-                      <dt>Kategorie</dt>
-                      <dd>{categoryLabels[finding.category]}</dd>
-                    </div>
-                    <div>
-                      <dt>Maßnahme</dt>
-                      <dd>{actionLabels[finding.action]}</dd>
-                    </div>
-                    <div>
-                      <dt>Wertanteil</dt>
-                      <dd>{formatPercent(finding.value_share)}</dd>
-                    </div>
-                    <div>
-                      <dt>Quelle</dt>
-                      <dd>{sourceLabels[finding.source]}</dd>
-                    </div>
-                  </dl>
-                  {finding.item_ids.length > 0 && (
-                    <button
-                      className="source-link"
-                      type="button"
-                      onClick={() => onJump(finding.item_ids[0], finding.quote)}
-                    >
-                      Position und Textstelle anzeigen →
-                    </button>
-                  )}
-                </article>
+                <FindingCard
+                  key={finding.id}
+                  finding={finding}
+                  review={reviews[finding.id]}
+                  onReview={onReview}
+                  onJump={onJump}
+                />
               ))}
             </div>
           )}

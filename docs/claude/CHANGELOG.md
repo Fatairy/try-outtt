@@ -2,6 +2,18 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
+## Milestones 1-3: gap closure and hardening
+- Shared OZ helper `backend/app/oz.py` (`oz_parts`, `segment_key`, `oz_key`); evaluation title scope uses it, so manifest and document match the same way.
+- Rules: R06 phrase-only 'bewehrung' exclusions in `backend/app/rules/config/r06_unit_fit.json`; `load_config` cache documented; ADR 0007 names the similarity constants.
+- GAEB XML: recover-mode partial import for damaged or truncated files (`importers/gaeb_xml.py`), parser cache reduced to 8, cached document no longer mutated by `service.py`.
+- Excel: `header_row` validation message, formula check only with `<f>` elements and on mapped columns, leading-zero-insensitive title prefixes, warnings for items without a title and for numeric OZ cells, trailing-title detection (`importers/excel.py`).
+- Review (F2.5): `finding_review` table, `PUT /api/projects/{id}/findings/{fid}/review`, `ReviewStatus` schemas, FindingsPanel review controls, rejected marking and 'Bewertung' filter; reviews are per project only.
+- BoQ view: 'Positionsart' filter next to search and tree; ImportLogPanel badge 'Import unvollständig' when unreadable passages exist.
+- Tests: 2,000-item API runtime test; Playwright e2e suite (`frontend/e2e/`, `frontend/playwright.config.ts`, `make e2e`); vitest collects only `src/**`.
+- Docs: ADR 0010, `docs/claude/plans/m1-3-gap-closure.md`, README sections for e2e, review and partial import.
+- Evaluation: 91 selected items, 0 approved labels, `evaluation_ready=false`; accuracy not measured ("Genauigkeit nicht gemessen"). 41 D86 items are outside measurable coverage.
+- Fix rounds: 0. Tokens before release: output tokens plan 34698, build 125621, verify 12572, release 0, total 172891 (the full total is added by the main session after the run).
+
 ## Milestone 3: Excel import with automatic column detection and manual mapping (`560910a`)
 - Excel upload (`.xlsx`, `.xlsm`) into the common data model (F1.2, F1.5-F1.7); `.xls` and CSV give a German message. Decisions and the eight accepted defaults: [ADR 0008](adr/0008-excel-import-mapping.md).
 - Backend: `backend/app/importers/excel.py` (`preview_excel`, `parse_excel`, `detect_mapping`, `cell_decimal`, `HEADER_SYNONYMS`), shared helpers moved to `importers/common.py` and `importers/numbers.py` (XML behaviour unchanged), schemas `ExcelMapping`/`ExcelPreview`, `Project.source_format` and `Project.excel_mapping`, `POST /api/excel/preview`, form field `mapping` on `POST /api/projects`. New dependencies: `openpyxl`, `defusedxml`.

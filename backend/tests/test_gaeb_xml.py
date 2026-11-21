@@ -346,11 +346,85 @@ def test_fatal_inputs_raise_german_import_error(data):
     assert_german_error(raised.value)
 
 
-def test_truncated_real_file_raises_german_error(real_file):
+def test_truncation_before_the_first_item_is_still_fatal(real_file):
     truncated = real_file(PROJEKT_004).read_bytes()[:2000]
     with pytest.raises(ImportError_) as raised:
         parse_gaeb_xml(truncated, PROJEKT_004)
     assert_german_error(raised.value)
+    assert "abgeschnitten" in raised.value.message_de
+
+
+def is_damage_entry(issue) -> bool:
+    return "abgeschnitten" in issue.message or "beschädigt" in issue.message
+
+
+def test_truncated_real_file_imports_the_readable_part_and_reports_the_damage(real_file):
+    data = real_file(PROJEKT_004).read_bytes()
+    document = parse_gaeb_xml(data[: len(data) // 2], PROJEKT_004)
+    assert 1 <= len(document.items) <= 49
+    assert document.import_log.item_count == len(document.items)
+    assert document.import_log.title_count == len(document.nodes) >= 1
+    (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
+    assert f"({len(document.items)} Positionen)" in damage.message
+    assert f"OZ {document.items[-1].oz}" in damage.message
+    assert "erneut exportieren" in damage.message
+    # PROJEKT_004 is a single-line file: there is no meaningful line to name.
+    assert damage.line is None and "Zeile" not in damage.message
+
+
+def test_truncated_multi_line_real_file_names_the_error_line(real_file):
+    data = real_file(SAS_501).read_bytes()
+    document = parse_gaeb_xml(data[: len(data) // 2], SAS_501)
+    assert 1 <= len(document.items) < 296
+    (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
+    assert damage.line is not None and damage.line > 10
+    assert damage.message.startswith(f"Die Datei ist ab Zeile {damage.line} beschädigt")
+
+
+def test_complete_real_files_have_no_damage_entry(real_documents):
+    for document in real_documents.values():
+        assert not [i for i in document.import_log.unreadable if is_damage_entry(i)]
+
+
+def test_truncation_inside_a_synthetic_item_keeps_the_items_before_it():
+    full = minimal_xml(
+        category_xml("01", itemlist(item_xml("0001"), item_xml("0002"), item_xml("0003"))),
+        phase="83",
+    ).replace(b"><", b">\n<")  # several lines, so that line numbers are meaningful
+    start = full.index(b'<Item ID="i0003"')
+    document = parse_gaeb_xml(full[: start + 60], "abgeschnitten.x83")
+    assert [item.oz for item in document.items][:2] == ["01.0001", "01.0002"]
+    assert len(document.items) in (2, 3)
+    (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
+    assert damage.line is not None
+
+
+def test_recovered_file_without_any_item_is_fatal_with_the_original_message():
+    full = minimal_xml(category_xml("01", itemlist(item_xml("0001"))))
+    with pytest.raises(ImportError_) as raised:
+        parse_gaeb_xml(full[: full.index(b"<Itemlist>")], "leer.x83")
+    assert_german_error(raised.value)
+    assert "abgeschnitten" in raised.value.message_de
+
+
+def test_truncation_after_one_item_uses_the_singular_in_the_damage_entry():
+    full = minimal_xml(category_xml("01", itemlist(item_xml("0001"), item_xml("0002"))))
+    document = parse_gaeb_xml(full[: full.index(b'<Item ID="i0002"')], "eine.x83")
+    (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
+    assert [item.oz for item in document.items] == ["01.0001"]
+    assert "(1 Position)" in damage.message and "OZ 01.0001" in damage.message
+
+
+def test_recovery_keeps_entities_unresolved():
+    xml = (
+        b'<!DOCTYPE GAEB [<!ENTITY secret "GEHEIM">]>'
+        b'<GAEB><Award><DP>83</DP><BoQ><BoQInfo/><BoQBody><BoQCtgy RNoPart="01"><LblTx>'
+        b'&secret;</LblTx><BoQBody><Itemlist><Item ID="a" RNoPart="0001"><Qty>1</Qty>'
+        b"<QU>m</QU><Description><CompleteText><OutlineText><OutlTxt><TextOutlTxt>&secret;"
+    )
+    document = parse_gaeb_xml(xml, "entity-abgeschnitten.xml")
+    assert len(document.items) == 1
+    assert "GEHEIM" not in document.nodes[0].name + document.items[0].short_text
 
 
 # ------------------------------------------------------------ lump sum (R10)

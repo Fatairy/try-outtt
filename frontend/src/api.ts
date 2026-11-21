@@ -1,4 +1,10 @@
-import type { AnalysisResult, ExcelMapping, ExcelPreview } from "./types";
+import type {
+  AnalysisResult,
+  ExcelMapping,
+  ExcelPreview,
+  FindingReview,
+  FindingReviewUpdate,
+} from "./types";
 
 async function parseResponse<T>(response: Response): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
@@ -41,6 +47,23 @@ export async function previewExcel(
 export async function getProject(projectId: string): Promise<AnalysisResult> {
   const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`);
   return parseResponse<AnalysisResult>(response);
+}
+
+/** Stores confirm, reject or a comment for one finding of a project. */
+export async function reviewFinding(
+  projectId: string,
+  findingId: string,
+  update: FindingReviewUpdate,
+): Promise<FindingReview> {
+  const response = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/findings/${encodeURIComponent(findingId)}/review`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(update),
+    },
+  );
+  return parseResponse<FindingReview>(response);
 }
 
 export async function deleteProject(projectId: string): Promise<void> {

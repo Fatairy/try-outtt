@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { deleteProject, isExcelFile, previewExcel, uploadBoq } from "./api";
+import { deleteProject, isExcelFile, previewExcel, reviewFinding, uploadBoq } from "./api";
 import { BoqExplorer } from "./components/BoqExplorer";
 import { ExcelMappingPanel } from "./components/ExcelMappingPanel";
 import { FindingsPanel } from "./components/FindingsPanel";
 import { ImportLogPanel } from "./components/ImportLogPanel";
 import { UploadPanel } from "./components/UploadPanel";
 import { formatSource } from "./format";
-import type { AnalysisResult, ExcelMapping, ExcelPreview } from "./types";
+import type { AnalysisResult, ExcelMapping, ExcelPreview, FindingReviewUpdate } from "./types";
 
 /** An Excel file whose columns are being mapped (step 1b). The browser keeps the file. */
 interface ExcelSession {
@@ -103,6 +103,18 @@ export default function App() {
     setFocusQuote(quote);
     setFocusRevision((revision) => revision + 1);
     setActiveView("boq");
+  }
+
+  /** Saves a review and merges the stored result into the current project. Errors go to the card. */
+  async function handleReview(findingId: string, update: FindingReviewUpdate) {
+    if (!result) return;
+    const projectId = result.project.id;
+    const stored = await reviewFinding(projectId, findingId, update);
+    setResult((current) =>
+      current && current.project.id === projectId
+        ? { ...current, reviews: { ...current.reviews, [findingId]: stored } }
+        : current,
+    );
   }
 
   async function handleDelete() {
@@ -244,6 +256,8 @@ export default function App() {
                 findings={result.findings}
                 nodes={result.nodes}
                 items={result.items}
+                reviews={result.reviews ?? {}}
+                onReview={handleReview}
                 onJump={jumpToItem}
               />
             ) : (

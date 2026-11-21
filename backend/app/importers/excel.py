@@ -17,6 +17,7 @@ from io import BytesIO
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 
+from ..oz import oz_key, oz_parts
 from ..schemas import (
     REQUIRED_EXCEL_FIELDS,
     BoQDocument,
@@ -384,11 +385,13 @@ class _SheetRow:
     number: int  # Excel row number, 1-based
     cells: tuple
     oz: str
-    segments: tuple[str, ...]
+    segments: tuple[str, ...]  # as written, used for ids and display
+    key: tuple[str, ...]  # without leading zeros, only for comparing numbers with each other
 
 
-def _segments(oz: str) -> tuple[str, ...]:
-    return tuple(part for part in (piece.strip() for piece in oz.split(".")) if part)
+def _sheet_row(number: int, cells: tuple, oz: str) -> _SheetRow:
+    segments = oz_parts(oz)
+    return _SheetRow(number, cells, oz, segments, oz_key(segments))
 
 
 def _mapping_error() -> ImportError_:
@@ -411,12 +414,15 @@ def _validate_mapping(mapping: ExcelMapping, rows: list[tuple]) -> None:
 
 
 def _title_flags(rows: list[_SheetRow]) -> dict[int, bool]:
-    """A row is a title when its item number is the beginning of a later item number."""
+    """A row is a title when its item number is the beginning of a later item number.
+
+    Numbers are compared by key, so "1" is the title of "01.0010".
+    """
     later_prefixes: set[tuple[str, ...]] = set()
     flags: dict[int, bool] = {}
     for row in reversed(rows):
-        flags[row.number] = row.segments in later_prefixes
-        later_prefixes.update(row.segments[:length] for length in range(1, len(row.segments)))
+        flags[row.number] = row.key in later_prefixes
+        later_prefixes.update(row.key[:length] for length in range(1, len(row.key)))
     return flags
 
 
@@ -476,9 +482,9 @@ class _ImportState:
             )
         return number, raw
 
-    def _parent_title(self, segments: tuple[str, ...]) -> BoQNode | None:
-        for length in range(len(segments) - 1, 0, -1):
-            title = self._titles.get(segments[:length])
+    def _parent_title(self, key: tuple[str, ...]) -> BoQNode | None:
+        for length in range(len(key) - 1, 0, -1):
+            title = self._titles.get(key[:length])
             if title is not None:
                 return title
         return None
@@ -488,7 +494,7 @@ class _ImportState:
         if not name:
             name = single_line(cell_text(self.value(row, ExcelField.LONG_TEXT)).split("\n", 1)[0])
         total_price, _ = self.number(row, ExcelField.TOTAL_PRICE, row.oz)
-        parent = self._parent_title(row.segments)
+        parent = self._parent_title(row.key)
         node = BoQNode(
             id=unique_id(".".join(row.segments), self._node_ids),
             parent_id=parent.id if parent is not None else None,
@@ -500,7 +506,7 @@ class _ImportState:
             source_quote=name,
         )
         self.nodes.append(node)
-        self._titles[row.segments] = node
+        self._titles[row.key] = node
         self._current_title = node
 
     def add_item(self, row: _SheetRow) -> None:
@@ -518,7 +524,7 @@ class _ImportState:
             item_type, in_total = ItemType.CONTINGENCY, False
         elif any(word in kind for word in _ALTERNATIVE_WORDS):
             item_type = ItemType.ALTERNATIVE
-        parent = self._parent_title(row.segments)
+        parent = self._parent_title(row.key)
         self.items.append(
             Item(
                 id=unique_id(row.oz, self._item_ids),
@@ -576,6 +582,37 @@ def _is_formula(value: object) -> bool:
     return isinstance(value, str) and value.startswith("=")
 
 
+# `<f>` (also with a namespace prefix) is the formula element of a worksheet cell.
+_FORMULA_ELEMENT = re.compile(rb"<(?:\w+:)?f[\s>/]")
+_WORKSHEET_MEMBER = re.compile(r"^xl/worksheets/[^/]+\.xml$")
+_SCAN_CHUNK = 1 << 20
+_SCAN_OVERLAP = 32
+
+
+def _has_formulas(data: bytes) -> bool:
+    """True if any worksheet of the workbook contains a formula element.
+
+    A plain scan of the worksheet XML: much cheaper than a second full read through openpyxl.
+    The total expanded size is already bounded by MAX_UNCOMPRESSED_BYTES in _open_workbook;
+    members are scanned in chunks, so no member is held in memory as a whole.
+    """
+    try:
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            for entry in archive.infolist():
+                if not _WORKSHEET_MEMBER.match(entry.filename):
+                    continue
+                tail = b""
+                with archive.open(entry) as stream:
+                    while chunk := stream.read(_SCAN_CHUNK):
+                        window = tail + chunk
+                        if _FORMULA_ELEMENT.search(window):
+                            return True
+                        tail = window[-_SCAN_OVERLAP:]
+    except (zipfile.BadZipFile, OSError):
+        return True  # cannot tell: let the full check decide
+    return False
+
+
 def _formula_warnings(
     data: bytes,
     filename: str,
@@ -583,13 +620,30 @@ def _formula_warnings(
     columns: dict[ExcelField, int],
     blanks: list[tuple[int, ExcelField]],
 ) -> list[ImportIssue]:
-    """Warn about empty-looking numeric cells that hold a formula without a stored value."""
-    wanted: dict[ExcelField, list[int]] = {}
+    """Warn about empty-looking numeric cells that hold a formula without a stored value.
+
+    Reads only the rows up to the last empty cell and only the columns between the first and the
+    last mapped numeric column that has an empty cell.
+    """
+    first_column = min(columns[field] for _, field in blanks)
+    last_column = max(columns[field] for _, field in blanks)
+    last_row = max(row_number for row_number, _ in blanks)
     with _open_workbook(data, filename, data_only=False) as workbook:
-        rows = _sheet_rows(_worksheet(workbook, sheet), MAX_ROWS)
+        worksheet = _worksheet(workbook, sheet)
+        worksheet.reset_dimensions()
+        rows = list(
+            worksheet.iter_rows(
+                min_row=1,
+                max_row=last_row,
+                min_col=first_column + 1,
+                max_col=last_column + 1,
+                values_only=True,
+            )
+        )
+    wanted: dict[ExcelField, list[int]] = {}
     for row_number, field in blanks:
         row = rows[row_number - 1] if row_number <= len(rows) else ()
-        if _is_formula(_cell(row, columns[field])):
+        if _is_formula(_cell(row, columns[field] - first_column)):
             wanted.setdefault(field, []).append(row_number)
     return [
         ImportIssue(
@@ -608,6 +662,53 @@ def _formula_warnings(
         )
         for field, row_numbers in wanted.items()
     ]
+
+
+def _is_fractional_number(value: object) -> bool:
+    """A number cell like 1.1 whose text form can have lost trailing zeros ("1.10").
+
+    Whole numbers (1, 2.0) are no problem: their text is the same either way.
+    """
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, float):
+        return math.isfinite(value) and value != int(value)
+    if isinstance(value, Decimal):
+        return value.is_finite() and value != value.to_integral_value()
+    return False
+
+
+def _empty_title_candidates(
+    state: _ImportState, rows: list[_SheetRow], is_title: dict[int, bool]
+) -> set[int]:
+    """Numbered rows that look like a title without items, e.g. a trailing "02 Außenanlagen".
+
+    Titles are normally found because a later item number starts with theirs. A title at the end
+    of the sheet, or one followed only by notes, has no such item. Such a row is recognised by
+    its shape: no Menge, Einheit, EP or GP, and fewer number segments than the deepest row that
+    has a Menge or Einheit. A row at item depth stays an item (R01 can then flag it). Without any
+    row that has a Menge or Einheit nothing is guessed.
+    """
+    numeric_fields = (ExcelField.QUANTITY, ExcelField.UNIT)
+    price_fields = (ExcelField.UNIT_PRICE, ExcelField.TOTAL_PRICE)
+
+    def has_value(row: _SheetRow, fields: tuple[ExcelField, ...]) -> bool:
+        return any(not _is_blank(state.value(row, field)) for field in fields)
+
+    item_depth = max(
+        (len(row.segments) for row in rows if row.segments and has_value(row, numeric_fields)),
+        default=0,
+    )
+    if item_depth == 0:
+        return set()
+    return {
+        row.number
+        for row in rows
+        if row.segments
+        and not is_title[row.number]
+        and len(row.segments) < item_depth
+        and not has_value(row, (*numeric_fields, *price_fields))
+    }
 
 
 def parse_excel(data: bytes, filename: str, mapping: ExcelMapping | None = None) -> BoQDocument:
@@ -638,12 +739,18 @@ def parse_excel(data: bytes, filename: str, mapping: ExcelMapping | None = None)
     state = _ImportState(mapping)
     oz_column = mapping.columns[ExcelField.OZ]
     sheet_rows: list[_SheetRow] = []
+    numeric_oz_count, first_numeric_oz_row = 0, 0
     for number, cells in enumerate(rows, start=1):
         if number <= mapping.header_row or all(_is_blank(cell) for cell in cells):
             continue
-        oz = cell_line(_cell(cells, oz_column))
-        sheet_rows.append(_SheetRow(number, cells, oz, _segments(oz)))
-    is_title = _title_flags([row for row in sheet_rows if row.segments])
+        raw_oz = _cell(cells, oz_column)
+        if _is_fractional_number(raw_oz):
+            numeric_oz_count += 1
+            first_numeric_oz_row = first_numeric_oz_row or number
+        sheet_rows.append(_sheet_row(number, cells, cell_line(raw_oz)))
+    numbered_rows = [row for row in sheet_rows if row.segments]
+    is_title = _title_flags(numbered_rows)
+    empty_titles = _empty_title_candidates(state, numbered_rows, is_title)
 
     for row in sheet_rows:
         try:
@@ -651,6 +758,13 @@ def parse_excel(data: bytes, filename: str, mapping: ExcelMapping | None = None)
                 state.add_note_or_skip(row)
             elif is_title[row.number]:
                 state.add_title(row)
+            elif row.number in empty_titles:
+                state.add_title(row)
+                state.warnings.append(
+                    ImportIssue(
+                        line=row.number, message=f"Titel {row.oz} enthält keine Positionen."
+                    )
+                )
             else:
                 state.add_item(row)
         except Exception:  # noqa: BLE001 - one damaged row must not stop the import
@@ -662,7 +776,32 @@ def parse_excel(data: bytes, filename: str, mapping: ExcelMapping | None = None)
                 )
             )
 
-    if state.blank_numbers:
+    if numeric_oz_count:
+        state.warnings.append(
+            ImportIssue(
+                line=first_numeric_oz_row,
+                message=(
+                    f"{numeric_oz_count} Ordnungszahl(en) sind in Excel als Zahl gespeichert "
+                    f"(zuerst Zeile {first_numeric_oz_row}). Nachkommanullen können dabei "
+                    "verloren gehen (z. B. 1.10 → 1.1). Bitte die OZ-Spalte als Text "
+                    "formatieren und erneut importieren."
+                ),
+            )
+        )
+    orphans = [item for item in state.items if item.node_id is None]
+    if state.nodes and orphans:
+        first = orphans[0]
+        state.warnings.append(
+            ImportIssue(
+                line=first.source_line,
+                message=(
+                    f"Positionen ohne zugehörigen Titel: {len(orphans)} "
+                    f"(zuerst OZ {first.oz}, Zeile {first.source_line}). "
+                    "Bitte die Ordnungszahlen prüfen."
+                ),
+            )
+        )
+    if state.blank_numbers and _has_formulas(data):
         try:
             state.warnings.extend(
                 _formula_warnings(data, filename, name, mapping.columns, state.blank_numbers)

@@ -9,7 +9,13 @@ from pydantic import ValidationError
 from . import service
 from .config import get_settings
 from .importers import ImportError_
-from .schemas import AnalysisResult, ExcelMapping, ExcelPreview
+from .schemas import (
+    AnalysisResult,
+    ExcelMapping,
+    ExcelPreview,
+    FindingReview,
+    FindingReviewUpdate,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("boq.api")
@@ -32,11 +38,25 @@ async def too_large_handler(_: Request, error: service.UploadTooLargeError) -> J
     return _german(413, error.message_de)
 
 
+NO_FILE_MESSAGE = (
+    "Es wurde keine Datei übermittelt. Bitte eine GAEB-XML- oder Excel-Datei auswählen."
+)
+INVALID_REQUEST_MESSAGE = "Die Anfrage enthält ungültige Angaben. Bitte die Eingaben prüfen."
+INVALID_REVIEW_MESSAGE = (
+    "Ungültige Bewertung: Status muss offen, bestätigt oder abgelehnt sein, "
+    "Kommentar höchstens 2.000 Zeichen."
+)
+FINDING_NOT_FOUND_MESSAGE = "Der Befund wurde nicht gefunden."
+
+
 @app.exception_handler(RequestValidationError)
-async def validation_handler(_: Request, __: RequestValidationError) -> JSONResponse:
-    return _german(
-        422, "Es wurde keine Datei übermittelt. Bitte eine GAEB-XML- oder Excel-Datei auswählen."
-    )
+async def validation_handler(request: Request, error: RequestValidationError) -> JSONResponse:
+    # Only the path and the location of the failing field are inspected, never a value.
+    if request.url.path.endswith("/review"):
+        return _german(422, INVALID_REVIEW_MESSAGE)
+    if any("file" in problem.get("loc", ()) for problem in error.errors()):
+        return _german(422, NO_FILE_MESSAGE)
+    return _german(422, INVALID_REQUEST_MESSAGE)
 
 
 @app.exception_handler(Exception)
@@ -79,11 +99,12 @@ async def create_project(file: UploadFile, mapping: str | None = Form(None)) -> 
 async def preview_excel_upload(
     file: UploadFile,
     sheet: str | None = Form(None),
-    header_row: int | None = Form(None),
+    header_row: str | None = Form(None),
 ) -> ExcelPreview:
+    row = service.parse_header_row(header_row)
     data = await _read_upload(file)
     return await run_in_threadpool(
-        service.preview_upload, file.filename, data, sheet or None, header_row
+        service.preview_upload, file.filename, data, sheet or None, row
     )
 
 
@@ -93,6 +114,16 @@ async def read_project(project_id: str) -> AnalysisResult:
     if result is None:
         raise HTTPException(status_code=404, detail="Das Projekt wurde nicht gefunden.")
     return result
+
+
+@app.put("/api/projects/{project_id}/findings/{finding_id}/review", response_model=FindingReview)
+async def review_finding(
+    project_id: str, finding_id: str, update: FindingReviewUpdate
+) -> FindingReview:
+    stored = await run_in_threadpool(service.review_finding, project_id, finding_id, update)
+    if stored is None:
+        raise HTTPException(status_code=404, detail=FINDING_NOT_FOUND_MESSAGE)
+    return stored
 
 
 @app.delete("/api/projects/{project_id}", status_code=204)

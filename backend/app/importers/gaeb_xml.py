@@ -141,26 +141,79 @@ class _Context:
         self.warnings.append(ImportIssue(line=line, message=message))
 
 
+# Safe parser options for untrusted uploads: no entity expansion, no network, no huge trees.
+_PARSER_OPTIONS = {
+    "resolve_entities": False,
+    "no_network": True,
+    "huge_tree": False,
+    "remove_comments": True,
+}
+
+
+def _is_importable(root: etree._Element | None) -> bool:
+    """A recovered tree is worth importing if it has GAEB > Award > BoQ and at least one Item."""
+    if root is None or _name(root) != "GAEB":
+        return False
+    if _child(_child(root, "Award"), "BoQ") is None:
+        return False
+    return any(_name(element) == "Item" for element in root.iter())
+
+
+def _read_root(data: bytes, label: str) -> tuple[etree._Element | None, int | None]:
+    """Root element and, if the XML is damaged but still usable, the line of the first error.
+
+    A syntax error (typically a truncated file) is fatal only if nothing usable remains: lxml's
+    recover mode then keeps everything before the damage, so the partial result stays visible.
+    """
+    try:
+        return etree.fromstring(data, etree.XMLParser(**_PARSER_OPTIONS)), None
+    except etree.LxmlError as error:
+        line = getattr(error, "lineno", None) or 1
+        fatal = ImportError_(
+            f"{label} ist keine lesbare XML-Datei oder wurde abgeschnitten "
+            f"(XML-Fehler in Zeile {line}). Bitte die GAEB-Datei erneut exportieren."
+        )
+        try:
+            recovered = etree.fromstring(data, etree.XMLParser(recover=True, **_PARSER_OPTIONS))
+        except etree.LxmlError:
+            raise fatal from error
+        if not _is_importable(recovered):
+            raise fatal from error
+        return recovered, line
+
+
+def _damage_issue(context: _Context, error_line: int) -> ImportIssue:
+    """Unreadable entry for a damaged or truncated file; names the line only if it is meaningful."""
+    count = len(context.items)
+    noun = "Position" if count == 1 else "Positionen"
+    where = f"ab Zeile {error_line} " if context.line_references else ""
+    last = (
+        f"; die letzte Position (OZ {context.items[-1].oz}) kann unvollständig sein"
+        if context.items
+        else ""
+    )
+    return ImportIssue(
+        line=error_line if context.line_references else None,
+        message=(
+            f"Die Datei ist {where}beschädigt oder abgeschnitten. Importiert wurden nur die "
+            f"bis dahin lesbaren Teile ({count} {noun}){last}. "
+            "Bitte die GAEB-Datei erneut exportieren."
+        ),
+    )
+
+
 def parse_gaeb_xml(data: bytes, filename: str) -> BoQDocument:
     """Read a GAEB DA XML file into the common data model.
 
     Raises ImportError_ (German message) only for fatal problems: not XML, root element
-    other than GAEB, or no BoQ. Everything else is recorded in the import log.
+    other than GAEB, no BoQ, or a damaged file without any readable item. A damaged or
+    truncated file with readable items is imported partially and the damage is added to
+    the unreadable passages of the import log. Everything else is recorded in the import log.
     """
     label = f"Die Datei „{filename}“" if filename else "Die Datei"
     if not data or not data.strip():
         raise ImportError_(f"{label} ist leer.")
-    parser = etree.XMLParser(
-        resolve_entities=False, no_network=True, huge_tree=False, remove_comments=True
-    )
-    try:
-        root = etree.fromstring(data, parser)
-    except etree.LxmlError as error:
-        line = getattr(error, "lineno", None) or 1
-        raise ImportError_(
-            f"{label} ist keine lesbare XML-Datei oder wurde abgeschnitten "
-            f"(XML-Fehler in Zeile {line}). Bitte die GAEB-Datei erneut exportieren."
-        ) from error
+    root, error_line = _read_root(data, label)
     if root is None or _name(root) != "GAEB":
         raise ImportError_(
             f"{label} ist keine GAEB-DA-XML-Datei (Wurzelelement GAEB fehlt)."
@@ -194,6 +247,8 @@ def parse_gaeb_xml(data: bytes, filename: str) -> BoQDocument:
     else:
         _walk_body(body, None, [], 0, context)
     document_remarks.extend(context.document_remarks)
+    if error_line is not None:
+        context.unreadable.append(_damage_issue(context, error_line))
 
     return BoQDocument(
         nodes=context.nodes,

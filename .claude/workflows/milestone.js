@@ -1,7 +1,7 @@
 export const meta = {
   name: 'milestone',
   description: 'Plan, build, test, review, then commit and push one milestone of the BoQ assistant',
-  whenToUse: 'Run one CLAUDE.md work-order step at a time. args: {milestone: 1-7, approved?: bool, feedback?: string, branch?: string}',
+  whenToUse: 'Run one CLAUDE.md work-order step at a time. args: {milestone: 1-7, approved?: bool, feedback?: string, env?: string, branch?: string, autoApprove?: bool, goal?: string, slug?: string, title?: string}',
   phases: [
     { title: 'Plan', detail: 'planner (opus, medium): superpowers writing-plans + brainstorming; reads docs, Challenge_A_Requirements_Condensed_EN.md, DatasetReadme.md and the code', model: 'opus' },
     { title: 'Build', detail: 'developer (sonnet, xhigh first pass, high on fixes): superpowers TDD + executing-plans; fixes use receiving-code-review + systematic-debugging', model: 'sonnet' },
@@ -23,7 +23,13 @@ const MILESTONES = {
 
 const N = Number(args?.milestone)
 if (!MILESTONES[N]) throw new Error('args.milestone must be 1-7')
-const GOAL = MILESTONES[N]
+// Optional custom package (e.g. gap closure) on top of milestone N: args.goal, args.slug, args.title.
+const CUSTOM = Boolean(args?.goal)
+const GOAL = args?.goal || MILESTONES[N]
+const SLUG = args?.slug || `milestone-${N}`
+const TITLE = args?.title || `Milestone ${N}: ${MILESTONES[N].split(':')[0]}`
+// args.autoApprove: the user delegated decisions; build right after planning, planner defaults answer open questions.
+const AUTO = Boolean(args?.autoApprove)
 const BRANCH = args?.branch || 'main'
 const MAX_FIX_ROUNDS = 3
 
@@ -160,7 +166,8 @@ const RELEASE = {
 }
 
 const fmtPlan = p => [
-  `Milestone ${N}: ${GOAL}`,
+  `${TITLE}`,
+  `Goal: ${GOAL}`,
   `Summary: ${p.summary}`,
   `Requirements: ${p.requirement_ids.join(', ')}`,
   p.already_done?.length ? `Already done (do not redo): ${p.already_done.join('; ')}` : '',
@@ -168,6 +175,7 @@ const fmtPlan = p => [
   ...p.tasks.map(t => `- [${t.id}] ${t.title}\n  files: ${t.files.join(', ')}\n  ${t.details}\n  acceptance: ${t.acceptance}`),
   `Test commands:\n${p.test_commands.map(c => `  ${c}`).join('\n')}`,
   `Trial run:\n${p.trial_run.map(s => `  - ${s}`).join('\n')}`,
+  AUTO && p.open_questions.length ? `Open questions, resolved by the user's delegation: use the default proposed in each question:\n${p.open_questions.map(q => `  - ${q}`).join('\n')}` : '',
 ].filter(Boolean).join('\n')
 
 // ---------- 1. PLAN ----------
@@ -191,7 +199,8 @@ Read only what this milestone needs:
 - The existing code under backend/, frontend/, Makefile, pyproject.toml (it is partly implemented: inventory what exists, plan only the delta)
 - For GAEB/data work: verify element names against the actual files in "${DATA_DIR}/" (GAEB-[PROJEKT_004].X83 and the other-namespace 501-24-01_GAEB-XML_sas.x83); quote the verified names in task details so the developer need not re-derive them.
 
-Gate: run \`git log --oneline\`. If milestone ${N} > 1 and there is no "Milestone ${N - 1}" commit, set blocked=true.
+${CUSTOM ? `Gate: run \`git log --oneline\`. If there is no "Milestone ${N}" commit, set blocked=true.` : `Gate: run \`git log --oneline\`. If milestone ${N} > 1 and there is no "Milestone ${N - 1}" commit, set blocked=true.`}
+For every unclear point, also state the conservative default you propose inside the open question text.
 Put any unclear construction-side point into open_questions instead of assuming. Plan nothing outside docs/requirements.md.
 Keep the plan tight: small, ordered tasks with exact file paths and acceptance criteria. Include backend pytest, frontend vitest/build, and a trial run that starts the app and uploads a real dataset file.`,
   { label: 'planner', phase: 'Plan', schema: PLAN, ...M.planner },
@@ -207,7 +216,7 @@ if (args?.approved && args?.feedback) {
 }
 
 // CLAUDE.md: present the plan and wait for approval; ask on open construction questions.
-if (!args?.approved || plan.open_questions.length) {
+if (!AUTO && (!args?.approved || plan.open_questions.length)) {
   return { status: 'awaiting_approval', milestone: N, open_questions: plan.open_questions, plan: fmtPlan(plan), tokens: tokens() }
 }
 const PLAN_TEXT = fmtPlan(plan)
@@ -292,18 +301,18 @@ const release = await track('release', () => agent(
 ${skills('release')}
 The integration option is already decided: commit on ${BRANCH} and push (finishing-a-development-branch option "push"); do not offer options, merge other branches or delete anything. Per verification-before-completion, confirm the tester's green result is still valid by running \`uv run python -m pytest\` once before committing (after the doc edits); abort (committed=false) if it fails.
 0. Update the team handover docs in docs/claude/ (keep each edit short, English, no BoQ content):
-   a. If docs/claude/plans/milestone-${N}.md does not exist, write it: a title line, "Status: implemented", then the PLAN below verbatim. If it exists, only set its Status line to "implemented".
-   b. If the USER DECISIONS below are not "none" and no docs/claude/adr/*milestone-${N}* file exists, add docs/claude/adr/NNNN-milestone-${N}-decisions.md (next free 4-digit number; sections Context / Decision / Consequences) recording them.
-   c. Prepend an entry to the top of the list in docs/claude/CHANGELOG.md: "## Milestone ${N}: <goal>", then bullets of changed areas (derive them from \`git status --short\`), fix rounds: ${round}, evaluation: <EVALUATION below>, tokens before release: ${tokLine()} (the full total is added by the main session after the run).
-   d. In docs/claude/README.md, update the "Current state" section: milestone ${N} done; next is milestone ${N + 1}.
-   USER DECISIONS: ${args?.feedback || 'none'}
+   a. If docs/claude/plans/${SLUG}.md does not exist, write it: a title line, "Status: implemented", then the PLAN below verbatim. If it exists, only set its Status line to "implemented".
+   b. If the USER DECISIONS below are not "none" and no docs/claude/adr/*${SLUG}* file exists, add docs/claude/adr/NNNN-${SLUG}-decisions.md (next free 4-digit number; sections Context / Decision / Consequences) recording them.
+   c. Prepend an entry to the top of the list in docs/claude/CHANGELOG.md: "## ${TITLE}", then bullets of changed areas (derive them from \`git status --short\`), fix rounds: ${round}, evaluation: <EVALUATION below>, tokens before release: ${tokLine()} (the full total is added by the main session after the run).
+   d. In docs/claude/README.md, update the "Current state" section: ${CUSTOM ? `${TITLE} done; next is still milestone ${N + 1}` : `milestone ${N} done; next is milestone ${N + 1}`}.
+   USER DECISIONS: ${[args?.feedback, AUTO && plan.open_questions.length ? 'User delegated decisions; planner defaults applied to: ' + plan.open_questions.join(' | ') : ''].filter(Boolean).join(' ') || 'none'}
    EVALUATION: ${test.evaluation_status}
    PLAN:
 ${PLAN_TEXT}
 1. \`git checkout ${BRANCH}\` (create it if missing). \`git add -A\`.
 2. Run \`git diff --cached --name-only\`. ABORT (committed=false) if any staged path is .env (not .env.example), a key/credential file, anything under "Dataset/", "Challenge A Dataset/", .agents/, data/, uploads/, cache/, node_modules/, or a *.sqlite file. Unstage nothing silently; report it.
 3. Commit with message:
-Milestone ${N}: ${GOAL.split(':')[0]}
+${TITLE}
 
 ${plan.summary}
 

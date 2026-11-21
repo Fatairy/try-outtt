@@ -70,6 +70,8 @@ Arguments (`args`):
 | `feedback` | Your answers to the open questions or plan changes |
 | `env` | Your machine, e.g. `"Windows 11, PowerShell, no make"` or `"macOS, zsh, make installed"`. Without it, the Windows default is used. |
 | `branch` | Push target, default `main` |
+| `autoApprove` | `true` when the user delegates decisions: build right after planning; the planner's proposed defaults answer the open questions and are recorded in an ADR |
+| `goal`, `slug`, `title` | Custom work package on top of milestone N (e.g. gap closure): goal text, file slug for `plans/` and the ADR, commit/changelog title. The gate then requires the "Milestone N" commit. |
 
 The workflow stops instead of building when open questions remain after your feedback. It also stops when the previous milestone is not committed, or when tests or review still fail after 3 fix rounds. In that last case nothing is committed and the failures are returned.
 

@@ -1,7 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { FindingsPanel } from "../components/FindingsPanel";
+import type { FindingReview, FindingReviewUpdate } from "../types";
 import {
   syntheticDuplicateFinding,
   syntheticLumpSumFinding,
@@ -10,16 +12,48 @@ import {
 
 function renderPanel(overrides: Partial<Parameters<typeof FindingsPanel>[0]> = {}) {
   const onJump = vi.fn();
+  const onReview = vi.fn().mockResolvedValue(undefined);
   render(
     <FindingsPanel
       findings={syntheticResult.findings}
       nodes={syntheticResult.nodes}
       items={syntheticResult.items}
+      reviews={{}}
+      onReview={onReview}
       onJump={onJump}
       {...overrides}
     />,
   );
-  return { onJump };
+  return { onJump, onReview };
+}
+
+function review(status: FindingReview["status"], comment = ""): FindingReview {
+  return { status, comment, updated_at: "2026-01-01T00:00:00Z" };
+}
+
+function cardOf(id: string): HTMLElement {
+  const card = screen.getAllByRole("article").find((c) => c.textContent?.includes(`Begruendung ${id}`));
+  if (!card) throw new Error(`Befund ${id} nicht gefunden`);
+  return card;
+}
+
+/** The panel with a real review state, as App keeps it. */
+function StatefulPanel({ fail = false }: { fail?: boolean }) {
+  const [reviews, setReviews] = useState<Record<string, FindingReview>>({});
+  async function onReview(findingId: string, update: FindingReviewUpdate) {
+    if (fail) throw new Error("Server nicht erreichbar");
+    setReviews((current) => ({ ...current, [findingId]: { ...update, updated_at: null } }));
+  }
+  return (
+    <FindingsPanel
+      findings={syntheticResult.findings}
+      nodes={syntheticResult.nodes}
+      items={syntheticResult.items}
+      reviews={reviews}
+      onReview={onReview}
+      onJump={vi.fn()}
+    />
+  );
 }
 
 function shownIds(): string[] {
@@ -176,5 +210,159 @@ describe("FindingsPanel", () => {
     expect(shownIds()).toEqual(["f7"]);
     await userEvent.selectOptions(screen.getByLabelText("Kategorie"), "Fehler");
     expect(shownIds()).toEqual(["f6"]);
+  });
+});
+
+describe("FindingsPanel review (F2.5)", () => {
+  it("shows every finding as Offen without a stored review", () => {
+    renderPanel();
+    for (const card of screen.getAllByRole("article")) {
+      expect(within(card).getByText("Offen")).toBeInTheDocument();
+      expect(card).not.toHaveClass("review-rejected");
+    }
+  });
+
+  it("calls onReview with the rejected status and the comment when Ablehnen is clicked", async () => {
+    const { onReview } = renderPanel();
+    await userEvent.click(within(cardOf("f1")).getByRole("button", { name: "Ablehnen" }));
+    expect(onReview).toHaveBeenCalledWith("f1", { status: "rejected", comment: "" });
+  });
+
+  it("sends the text typed so far together with the new status", async () => {
+    const { onReview } = renderPanel();
+    await userEvent.type(within(cardOf("f2")).getByLabelText("Kommentar"), "Bauherr bestätigt");
+    await userEvent.click(within(cardOf("f2")).getByRole("button", { name: "Bestätigen" }));
+    expect(onReview).toHaveBeenCalledWith("f2", { status: "confirmed", comment: "Bauherr bestätigt" });
+  });
+
+  it("marks a rejected card with the class review-rejected and the badge Abgelehnt", async () => {
+    render(<StatefulPanel />);
+    await userEvent.click(within(cardOf("f1")).getByRole("button", { name: "Ablehnen" }));
+    const card = cardOf("f1");
+    await waitFor(() => expect(card).toHaveClass("review-rejected"));
+    expect(within(card).getByText("Abgelehnt")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Ablehnen" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(card).getByRole("button", { name: "Bestätigen" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    // The rejected finding stays in the list: it is only marked.
+    expect(screen.getAllByRole("article")).toHaveLength(5);
+    expect(cardOf("f2")).not.toHaveClass("review-rejected");
+  });
+
+  it("marks a confirmed card as Bestätigt without the rejected styling", () => {
+    renderPanel({ reviews: { f3: review("confirmed") } });
+    const card = cardOf("f3");
+    expect(within(card).getByText("Bestätigt")).toBeInTheDocument();
+    expect(card).toHaveClass("review-confirmed");
+    expect(card).not.toHaveClass("review-rejected");
+    expect(within(card).getByRole("button", { name: "Bestätigen" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("Zurücksetzen sends the open status with an empty comment", async () => {
+    const { onReview } = renderPanel({ reviews: { f1: review("rejected", "alt") } });
+    await userEvent.click(within(cardOf("f1")).getByRole("button", { name: "Zurücksetzen" }));
+    expect(onReview).toHaveBeenCalledWith("f1", { status: "open", comment: "" });
+  });
+
+  it("shows the stored comment in a textarea limited to 2000 characters", () => {
+    renderPanel({ reviews: { f1: review("rejected", "bereits geklärt") } });
+    const textarea = within(cardOf("f1")).getByLabelText("Kommentar") as HTMLTextAreaElement;
+    expect(textarea.value).toBe("bereits geklärt");
+    expect(textarea).toHaveAttribute("maxlength", "2000");
+  });
+
+  it("Kommentar speichern sends the textarea text with the current status", async () => {
+    const { onReview } = renderPanel({ reviews: { f1: review("rejected", "alt") } });
+    const textarea = within(cardOf("f1")).getByLabelText("Kommentar");
+    await userEvent.clear(textarea);
+    await userEvent.type(textarea, "neuer Text");
+    await userEvent.click(within(cardOf("f1")).getByRole("button", { name: "Kommentar speichern" }));
+    expect(onReview).toHaveBeenCalledWith("f1", { status: "rejected", comment: "neuer Text" });
+  });
+
+  it("filters: Ohne abgelehnte hides rejected cards and the count follows", async () => {
+    renderPanel({ reviews: { f1: review("rejected"), f2: review("confirmed") } });
+    expect(screen.getByText("5 von 5 Befunden")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Bewertung"), "Ohne abgelehnte");
+    expect(shownIds().sort()).toEqual(["f2", "f3", "f4", "f5"]);
+    expect(screen.getByText("4 von 5 Befunden")).toBeInTheDocument();
+  });
+
+  it("filters by Bestätigt, Abgelehnt and Offen", async () => {
+    renderPanel({ reviews: { f1: review("rejected"), f2: review("confirmed"), f3: review("open", "nur Notiz") } });
+    const select = screen.getByLabelText("Bewertung");
+    await userEvent.selectOptions(select, "Bestätigt");
+    expect(shownIds()).toEqual(["f2"]);
+    await userEvent.selectOptions(select, "Abgelehnt");
+    expect(shownIds()).toEqual(["f1"]);
+    await userEvent.selectOptions(select, "Offen");
+    expect(shownIds().sort()).toEqual(["f3", "f4", "f5"]);
+    await userEvent.selectOptions(select, "Alle");
+    expect(shownIds()).toHaveLength(5);
+  });
+
+  it("lists the Bewertung options in a fixed order", () => {
+    renderPanel();
+    const options = within(screen.getByLabelText("Bewertung")).getAllByRole("option");
+    expect(options.map((option) => option.getAttribute("value"))).toEqual([
+      "all",
+      "not_rejected",
+      "open",
+      "confirmed",
+      "rejected",
+    ]);
+  });
+
+  it("counts the Bewertung filter as an active filter and resets it", async () => {
+    renderPanel({ reviews: { f1: review("rejected") } });
+    expect(screen.queryByRole("button", { name: "Filter zurücksetzen" })).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("Bewertung"), "Ohne abgelehnte");
+    await userEvent.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
+    expect((screen.getByLabelText("Bewertung") as HTMLSelectElement).value).toBe("all");
+    expect(shownIds()).toHaveLength(5);
+  });
+
+  it("shows an inline alert and keeps the previous status when saving fails", async () => {
+    render(<StatefulPanel fail />);
+    await userEvent.click(within(cardOf("f1")).getByRole("button", { name: "Ablehnen" }));
+    const card = cardOf("f1");
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "Die Bewertung konnte nicht gespeichert werden.",
+    );
+    expect(card).not.toHaveClass("review-rejected");
+    expect(within(card).getByText("Offen")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Ablehnen" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    // Other cards show no alert.
+    expect(within(cardOf("f2")).queryByRole("alert")).toBeNull();
+  });
+
+  it("clears the alert after a successful save and locks the buttons while saving", async () => {
+    let finish: () => void = () => {};
+    const onReview = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("kaputt"))
+      .mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    renderPanel({ onReview });
+    const card = cardOf("f1");
+    await userEvent.click(within(card).getByRole("button", { name: "Ablehnen" }));
+    expect(await within(card).findByRole("alert")).toBeInTheDocument();
+
+    await userEvent.click(within(card).getByRole("button", { name: "Ablehnen" }));
+    expect(within(card).getByRole("button", { name: "Ablehnen" })).toBeDisabled();
+    expect(within(card).getByRole("button", { name: "Kommentar speichern" })).toBeDisabled();
+    finish();
+    await waitFor(() => expect(within(card).queryByRole("alert")).toBeNull());
+    expect(within(card).getByRole("button", { name: "Ablehnen" })).toBeEnabled();
   });
 });

@@ -1,5 +1,11 @@
 # Dataset inventory for Kimi
 
+## Upload-test additions (21 November 2026)
+
+`data/upload_tests/` contains15 XML and5 XLSX files, including a schema-valid synthetic2,000-item X86 and a real50-item Excel derivative. See [upload_test_data.md](upload_test_data.md) for exact filenames, expected results and private/public boundaries. Statements below about fixtures not originally supplied describe the original delivery; the new synthetic upload fixtures now exist separately.
+
+External labelled CUAD/ContractNLI smoke samples are in `data/external/risk_benchmarks/`; see [risk_benchmarks.md](risk_benchmarks.md) for task limits. They are not BoQ risk-severity labels. The primary91-item selection and its review status were not changed by this data addition.
+
 Project root: `/Users/omarelfatairy/Desktop/My Computer/D/Mechatum`.
 Actual input directory: `Challenge A Dataset/`. Resolve this path from the project root and quote it in shell commands. Keep source files unchanged.
 

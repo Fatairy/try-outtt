@@ -101,8 +101,43 @@ describe("App", () => {
     expect(within(tree).getByRole("button", { name: /Entwaesserung/ })).toBeInTheDocument();
     expect(screen.getByText("5 von 5 Positionen")).toBeInTheDocument();
     expect(screen.getByText("Bedarfsposition · ohne GB")).toBeInTheDocument();
-    expect(screen.getByText("Wahlposition")).toBeInTheDocument();
+    // The filter select offers the same words as options, so the badge is addressed by its class.
+    expect(screen.getByText("Wahlposition", { selector: ".type-badge" })).toBeInTheDocument();
     expect(screen.getByText("1.234,5")).toBeInTheDocument();
+  });
+
+  it("marks a complete import as abgeschlossen", async () => {
+    await importSyntheticResult();
+    const badge = screen.getByText("Import abgeschlossen");
+    expect(badge).toHaveClass("status-badge", "success");
+    expect(screen.queryByText("Import unvollständig")).toBeNull();
+  });
+
+  it("marks a partial import as unvollständig and lists the damaged passage", async () => {
+    const damaged = {
+      ...syntheticResult,
+      project: {
+        ...syntheticResult.project,
+        import_log: {
+          ...syntheticResult.project.import_log,
+          unreadable: [
+            {
+              line: null,
+              item_number: null,
+              message: "Die Datei ist beschädigt oder abgeschnitten. Synthetischer Hinweis.",
+            },
+          ],
+        },
+      },
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(damaged));
+    render(<App />);
+    await upload("abgeschnitten.x83");
+    const badge = await screen.findByText("Import unvollständig");
+    expect(badge).toHaveClass("status-badge", "warning");
+    expect(screen.queryByText("Import abgeschlossen")).toBeNull();
+    expect(screen.getByText(/Nicht lesbare Stellen \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Die Datei ist beschädigt oder abgeschnitten/)).toBeInTheDocument();
   });
 
   it("filters the tree by title, shows its Vorbemerkungen and searches the table", async () => {
@@ -119,6 +154,54 @@ describe("App", () => {
     await userEvent.click(screen.getByRole("button", { name: "Alle Titel" }));
     await userEvent.type(screen.getByRole("searchbox"), "Rohr");
     expect(screen.getByText("1 von 5 Positionen")).toBeInTheDocument();
+  });
+
+  it("filters the table by Positionsart (F1.8)", async () => {
+    const [normal, , , contingency] = syntheticResult.items;
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ ...syntheticResult, items: [normal, contingency], findings: [] }),
+    );
+    render(<App />);
+    await upload("zwei.x83");
+    await screen.findByText("synthetisch.x83");
+    await userEvent.click(screen.getByRole("button", { name: /^Leistungsverzeichnis/ }));
+    expect(screen.getByText("2 von 2 Positionen")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Positionsart"), "Bedarfsposition");
+    expect(screen.getByText("1 von 2 Positionen")).toBeInTheDocument();
+    expect(document.getElementById("position-02.0020")).not.toBeNull();
+    expect(document.getElementById("position-01.0010")).toBeNull();
+
+    await userEvent.selectOptions(screen.getByLabelText("Positionsart"), "Alle");
+    expect(screen.getByText("2 von 2 Positionen")).toBeInTheDocument();
+  });
+
+  it("offers the item types and combines Positionsart with title filter and search", async () => {
+    await importSyntheticResult();
+    await userEvent.click(screen.getByRole("button", { name: /^Leistungsverzeichnis/ }));
+    const select = screen.getByLabelText("Positionsart") as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      "Alle",
+      "Normal",
+      "Bedarfsposition",
+      "Wahlposition",
+    ]);
+
+    await userEvent.selectOptions(select, "Normal");
+    expect(screen.getByText("3 von 5 Positionen")).toBeInTheDocument();
+
+    const tree = screen.getByText("Struktur").closest("aside") as HTMLElement;
+    await userEvent.click(within(tree).getByRole("button", { name: /Entwaesserung/ }));
+    expect(screen.getByText("1 von 5 Positionen")).toBeInTheDocument();
+    expect(document.getElementById("position-02.0010")).not.toBeNull();
+
+    await userEvent.type(screen.getByRole("searchbox"), "Schacht");
+    expect(screen.getByText("0 von 5 Positionen")).toBeInTheDocument();
+    expect(screen.getByText("Keine Positionen passen zu Suche und Filtern.")).toBeInTheDocument();
+
+    await userEvent.selectOptions(select, "Wahlposition");
+    expect(screen.getByText("1 von 5 Positionen")).toBeInTheDocument();
+    expect(document.getElementById("position-02.0030")).not.toBeNull();
   });
 
   it("jumps from a finding to the item and highlights the quote", async () => {
@@ -143,6 +226,56 @@ describe("App", () => {
     expect(document.querySelectorAll("mark")).toHaveLength(0);
     expect(document.getElementById("position-02.0010")).toHaveClass("focused-row");
     expect(screen.getByText("Rohr DN 800")).toBeInTheDocument();
+  });
+
+  it("saves a rejection through PUT and marks the finding as Abgelehnt (F2.5)", async () => {
+    await importSyntheticResult();
+    const stored = { status: "rejected", comment: "", updated_at: "2026-01-01T00:00:00Z" };
+    fetchMock.mockResolvedValueOnce(jsonResponse(stored));
+    await userEvent.click(within(findingCard("f1")).getByRole("button", { name: "Ablehnen" }));
+
+    await waitFor(() => expect(findingCard("f1")).toHaveClass("review-rejected"));
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/projects/synthetic-project/findings/f1/review");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body as string)).toEqual({ status: "rejected", comment: "" });
+    expect(within(findingCard("f1")).getByText("Abgelehnt")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Bewertung"), "Ohne abgelehnte");
+    expect(screen.getByText("4 von 5 Befunden")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(4);
+  });
+
+  it("keeps the previous status and shows an inline alert when saving a review fails", async () => {
+    await importSyntheticResult();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ detail: "Der Befund wurde nicht gefunden." }, 404),
+    );
+    await userEvent.click(within(findingCard("f2")).getByRole("button", { name: "Bestätigen" }));
+    expect(await within(findingCard("f2")).findByRole("alert")).toHaveTextContent(
+      "Die Bewertung konnte nicht gespeichert werden.",
+    );
+    expect(within(findingCard("f2")).getByText("Offen")).toBeInTheDocument();
+    // A failed review is no import error: the banner stays away.
+    expect(screen.queryByText("Import nicht möglich")).toBeNull();
+  });
+
+  it("shows reviews that the server stored with the project", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        ...syntheticResult,
+        reviews: {
+          f1: { status: "rejected", comment: "bereits geklärt", updated_at: "2026-01-01T00:00:00Z" },
+        },
+      }),
+    );
+    render(<App />);
+    await upload("synthetisch.x83");
+    await screen.findByText("synthetisch.x83");
+    expect(findingCard("f1")).toHaveClass("review-rejected");
+    expect((within(findingCard("f1")).getByLabelText("Kommentar") as HTMLTextAreaElement).value).toBe(
+      "bereits geklärt",
+    );
   });
 
   it("shows the German detail of a 422 and keeps the previous result visible", async () => {

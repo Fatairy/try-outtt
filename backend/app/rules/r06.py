@@ -75,7 +75,11 @@ def _parse_entry(entry: object, position: int) -> UnitFitEntry:
 
 @lru_cache(maxsize=4)
 def load_config(path: Path) -> tuple[UnitFitEntry, ...]:
-    """Read and validate the keyword config; a missing or malformed file raises ValueError."""
+    """Read and validate the keyword config; a missing or malformed file raises ValueError.
+
+    Cached with lru_cache(maxsize=4) per path: edits to the JSON take effect after a backend
+    restart (tests call load_config.cache_clear()).
+    """
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:

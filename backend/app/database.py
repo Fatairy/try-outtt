@@ -1,9 +1,19 @@
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
-from .schemas import AnalysisResult, BoQNode, Finding, Item, Project
+from .schemas import (
+    AnalysisResult,
+    BoQNode,
+    Finding,
+    FindingReview,
+    FindingReviewUpdate,
+    Item,
+    Project,
+    ReviewStatus,
+)
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -39,6 +49,16 @@ CREATE TABLE IF NOT EXISTS finding (
     position INTEGER NOT NULL,
     data_json TEXT NOT NULL,
     PRIMARY KEY (project_id, finding_id)
+);
+CREATE TABLE IF NOT EXISTS finding_review (
+    project_id TEXT NOT NULL,
+    finding_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('open', 'confirmed', 'rejected')),
+    comment TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, finding_id),
+    FOREIGN KEY (project_id, finding_id)
+        REFERENCES finding(project_id, finding_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS item_project_oz ON item(project_id, oz);
 CREATE INDEX IF NOT EXISTS finding_project_check ON finding(project_id, check_id);
@@ -145,12 +165,54 @@ class Store:
                 "SELECT data_json FROM finding WHERE project_id = ? ORDER BY position",
                 (project_id,),
             ).fetchall()
+            review_rows = connection.execute(
+                """SELECT finding_id, status, comment, updated_at FROM finding_review
+                WHERE project_id = ?""",
+                (project_id,),
+            ).fetchall()
         return AnalysisResult(
             project=Project.model_validate_json(project_row["data_json"]),
             nodes=[BoQNode.model_validate_json(row["data_json"]) for row in node_rows],
             items=[Item.model_validate_json(row["data_json"]) for row in item_rows],
             findings=[Finding.model_validate_json(row["data_json"]) for row in finding_rows],
+            reviews={
+                row["finding_id"]: FindingReview(
+                    status=ReviewStatus(row["status"]),
+                    comment=row["comment"],
+                    updated_at=datetime.fromisoformat(row["updated_at"]),
+                )
+                for row in review_rows
+            },
         )
+
+    def set_review(
+        self, project_id: str, finding_id: str, update: FindingReviewUpdate
+    ) -> FindingReview | None:
+        """Store (insert or overwrite) the review of a finding. None if the finding is unknown."""
+        updated_at = datetime.now(UTC)
+        with self._connect() as connection:
+            exists = connection.execute(
+                "SELECT 1 FROM finding WHERE project_id = ? AND finding_id = ?",
+                (project_id, finding_id),
+            ).fetchone()
+            if exists is None:
+                return None
+            connection.execute(
+                """INSERT INTO finding_review (project_id, finding_id, status, comment, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(project_id, finding_id) DO UPDATE SET
+                    status = excluded.status,
+                    comment = excluded.comment,
+                    updated_at = excluded.updated_at""",
+                (
+                    project_id,
+                    finding_id,
+                    update.status.value,
+                    update.comment,
+                    updated_at.isoformat(),
+                ),
+            )
+        return FindingReview(status=update.status, comment=update.comment, updated_at=updated_at)
 
     def delete(self, project_id: str) -> tuple[bool, Path | None]:
         """Delete a project. Returns (found, stored upload path or None)."""
