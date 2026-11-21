@@ -52,8 +52,15 @@ export const excelFields: { field: ExcelField; label: string; required: boolean 
   { field: "item_type", label: "Positionsart", required: false },
 ];
 
-/** "Excel · Blatt „LV“" for an Excel project, the exchange phase for a GAEB XML project. */
+/** "86" -> "GAEB 90 · D86"; without a phase just "GAEB 90". */
+export function formatGaeb90Phase(phase: string | null): string {
+  if (!phase) return "GAEB 90";
+  return /^\d+$/.test(phase) ? `GAEB 90 · D${phase}` : `GAEB 90 · ${phase}`;
+}
+
+/** "Excel · Blatt „LV“" for Excel, "GAEB 90 · D86" for GAEB 90, the exchange phase for GAEB XML. */
 export function formatSource(project: Project): string {
+  if (project.source_format === "gaeb90") return formatGaeb90Phase(project.exchange_phase);
   if (project.source_format === "excel" && project.excel_mapping) {
     return `Excel · Blatt „${project.excel_mapping.sheet}“`;
   }

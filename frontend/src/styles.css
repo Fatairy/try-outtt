@@ -145,6 +145,9 @@ main { width: min(1380px, calc(100% - 40px)); margin: 0 auto; padding: 48px 0 64
 .review-comment span { color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
 .review-comment textarea { font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; color: var(--ink); }
 .review-comment textarea:focus-visible { outline: 3px solid #91bd45; outline-offset: 2px; }
+.review-hint { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; }
+.pagination { position: sticky; bottom: 12px; display: flex; align-items: center; justify-content: center; gap: 16px; margin: 18px auto 0; padding: 10px 16px; width: fit-content; background: var(--paper); border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 4px 14px rgba(23, 42, 46, 0.12); font-size: 13px; font-weight: 700; }
+.pagination button:disabled { opacity: 0.45; cursor: not-allowed; }
 .review-error { flex-basis: 100%; margin: 0; color: var(--red); font-size: 13px; font-weight: 700; }
 .finding-reasoning { line-height: 1.55; margin: 16px 0 10px; }
 blockquote { margin: 0 0 16px; padding: 10px 14px; color: #4c5e60; background: #f5f7f4; border-left: 2px solid #b9c7bf; font-size: 13px; overflow-wrap: anywhere; }
@@ -203,6 +206,7 @@ mark { background: #fff0a7; color: inherit; border-radius: 2px; }
 .type-badge { font-size: 10px; padding: 3px 6px; border-radius: 5px; background: #eef1ee; white-space: nowrap; }
 .type-badge.contingency { background: #fff0d9; }
 .type-badge.alternative { background: #e5eaf8; }
+.incomplete-badge { display: inline-block; margin-left: 8px; font-size: 10px; padding: 2px 6px; border-radius: 5px; background: #fde7d9; color: var(--amber); white-space: nowrap; }
 .remarks { padding: 14px; margin-bottom: 16px; background: #edf5f1; border-radius: 8px; font-size: 13px; }
 .remarks p { margin: 8px 0 0; white-space: pre-wrap; }
 .document-remarks { margin: 16px 0 0; }

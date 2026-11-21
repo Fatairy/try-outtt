@@ -19,7 +19,7 @@ R08_FACTOR = Decimal(10)
 R08_MIN_COMPARISON = 2
 
 
-@register_rule("R08")
+@register_rule("R08", requires=frozenset({"quantity", "short_text"}))
 def check_quantity_outliers(document):
     findings = []
     for outlier in find_outliers(

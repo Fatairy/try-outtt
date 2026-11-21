@@ -18,7 +18,7 @@ R09_FACTOR = Decimal(10)
 R09_MIN_COMPARISON = 2
 
 
-@register_rule("R09")
+@register_rule("R09", requires=frozenset({"short_text"}))
 def check_unit_prices(document):
     findings = []
     for item in document.items:

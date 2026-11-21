@@ -63,6 +63,14 @@ describe("formatSource", () => {
     expect(formatSource({ ...base, source_format: "gaeb_xml" })).toBe("GAEB DA XML · X83");
   });
 
+  it("shows GAEB 90 with its phase, or without a phase", () => {
+    const gaeb90: Project = { ...base, exchange_phase: "86", source_format: "gaeb90" };
+    expect(formatSource(gaeb90)).toBe("GAEB 90 · D86");
+    expect(formatSource({ ...gaeb90, exchange_phase: "84" })).toBe("GAEB 90 · D84");
+    expect(formatSource({ ...gaeb90, exchange_phase: null })).toBe("GAEB 90");
+    expect(formatSource({ ...gaeb90, exchange_phase: "" })).toBe("GAEB 90");
+  });
+
   it("shows the sheet for Excel projects", () => {
     const excel: Project = {
       ...base,

@@ -13,7 +13,7 @@ import pytest
 from builders import make_document, make_item, numbered_items, run
 from conftest import NUMMER_001, NUMMER_8209, PROJEKT_004, REAL_XML_FILES, SAS_501
 
-from app.rules import registered_rules, run_rules
+from app.rules import registered_rules, rule_requirements, run_rules
 from app.rules.common import make_finding
 from app.rules.r03 import usual_step
 from app.schemas import (
@@ -104,6 +104,120 @@ def test_failing_rule_is_reported_and_skipped_when_asked(monkeypatch):
     assert all(finding.check_id != "R01" for finding in findings)
     with pytest.raises(RuntimeError):
         run_rules(document)
+
+
+# ------------------------------------------------------------------ applicability
+
+
+EXPECTED_REQUIREMENTS = {
+    "R01": {"quantity"},
+    "R02": {"unit"},
+    "R03": set(),
+    "R04": set(),
+    "R05": {"long_text"},
+    "R06": {"unit", "short_text"},
+    "R07": {"short_text", "long_text"},
+    "R08": {"quantity", "short_text"},
+    "R09": {"short_text"},
+    "R10": {"quantity", "unit"},
+}
+
+
+def test_every_rule_declares_the_fields_it_needs():
+    requirements = rule_requirements()
+    assert {check_id: set(fields) for check_id, fields in requirements.items()} == (
+        EXPECTED_REQUIREMENTS
+    )
+    assert all(isinstance(fields, frozenset) for fields in requirements.values())
+    # The registry itself still maps the ID to the plain rule function.
+    assert all(callable(rule) for rule in registered_rules().values())
+
+
+def test_a_rule_is_skipped_and_reported_if_the_document_lacks_a_field_it_needs():
+    document = make_document([make_item("01.0001", quantity="0")]).model_copy(
+        update={"missing_fields": ["quantity"]}
+    )
+    skipped: list[tuple[str, list[str]]] = []
+    findings = run_rules(document, on_skipped=lambda check_id, fields: skipped.append((check_id, fields)))
+    assert ("R01", ["quantity"]) in skipped
+    assert all(finding.check_id != "R01" for finding in findings)
+    # R10 needs quantity and unit: only the missing one is named.
+    assert ("R10", ["quantity"]) in skipped
+    assert not any(check_id in ("R03", "R04") for check_id, _ in skipped)
+
+
+def test_the_same_document_without_missing_fields_runs_the_rule_and_skips_nothing():
+    document = make_document([make_item("01.0001", quantity="0")])
+    skipped: list[str] = []
+    findings = run_rules(document, on_skipped=lambda check_id, fields: skipped.append(check_id))
+    assert skipped == []
+    assert any(finding.check_id == "R01" for finding in findings)
+
+
+def test_a_skipped_rule_without_a_callback_is_skipped_silently():
+    document = make_document([make_item("01.0001", quantity="0")]).model_copy(
+        update={"missing_fields": ["quantity"]}
+    )
+    assert run_rules(document, {"R01"}) == []
+
+
+def test_only_selected_rules_are_reported_as_skipped():
+    document = make_document([make_item("01.0001")]).model_copy(
+        update={"missing_fields": ["short_text", "long_text"]}
+    )
+    skipped: list[tuple[str, list[str]]] = []
+    run_rules(document, {"R05", "R01"}, on_skipped=lambda c, f: skipped.append((c, f)))
+    assert skipped == [("R05", ["long_text"])]
+
+
+# ------------------------------------------------------------ incomplete items
+
+
+FLANSCH_TEXT = "Flansch DN 150, PN 10 liefern und montieren"
+INCOMPLETE_SUFFIX = " Hinweis: Position möglicherweise unvollständig eingelesen (Datei beschädigt)."
+
+
+def test_findings_on_a_possibly_incomplete_item_carry_a_note_and_keep_their_id():
+    damaged = make_item("01.0001", quantity=None).model_copy(update={"possibly_incomplete": True})
+    intact = make_item("01.0002", quantity="0")
+    document = make_document([damaged, intact])
+    findings = {finding.item_numbers[0]: finding for finding in run_rules(document, {"R01"})}
+    assert findings["01.0001"].reasoning.endswith(INCOMPLETE_SUFFIX)
+    assert INCOMPLETE_SUFFIX not in findings["01.0002"].reasoning
+    # The finding id stays the one of the unmarked reasoning, so that reviews remain stable.
+    plain = make_document([make_item("01.0001", quantity=None), intact])
+    plain_findings = {f.item_numbers[0]: f for f in run_rules(plain, {"R01"})}
+    assert findings["01.0001"].id == plain_findings["01.0001"].id
+
+
+def test_a_finding_that_includes_a_possibly_incomplete_item_among_several_is_marked():
+    first = make_item("01.0001", short_text=FLANSCH_TEXT, unit="St")
+    second = make_item("01.0002", short_text=FLANSCH_TEXT, unit="Std").model_copy(
+        update={"possibly_incomplete": True}
+    )
+    (finding,) = run_rules(make_document([first, second]), {"R07"})
+    assert finding.reasoning.endswith(INCOMPLETE_SUFFIX)
+
+
+def test_a_truncated_xml_marks_the_finding_of_the_cut_off_item_only():
+    from test_gaeb_xml import category_xml, item_xml, itemlist, minimal_xml
+
+    from app.importers import parse_gaeb_xml
+
+    full = minimal_xml(
+        category_xml(
+            "01",
+            itemlist(item_xml("0001", qty="0"), item_xml("0002"), item_xml("0003")),
+        )
+    ).replace(b"><", b">\n<")
+    # Cut inside the last item, before its Qty: the item is read without a quantity.
+    cut = full[: full.index(b'<Item ID="i0003"') + len(b'<Item ID="i0003" RNoPart="0003">') + 3]
+    document = parse_gaeb_xml(cut, "abgeschnitten.x83")
+    assert document.items[-1].oz == "01.0003" and document.items[-1].quantity is None
+    findings = {f.item_numbers[0]: f for f in run_rules(document, {"R01"})}
+    assert findings["01.0003"].reasoning.endswith(INCOMPLETE_SUFFIX)
+    assert "Die Menge fehlt" in findings["01.0003"].reasoning
+    assert INCOMPLETE_SUFFIX not in findings["01.0001"].reasoning  # quantity 0, intact item
 
 
 # ----------------------------------------------------------------------- R01

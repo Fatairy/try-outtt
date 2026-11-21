@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import re
 import time
 import uuid
 from datetime import UTC, datetime
@@ -9,11 +10,12 @@ from pathlib import Path, PurePosixPath
 
 from .config import get_settings
 from .database import Store
-from .importers import ImportError_, parse_excel, parse_gaeb_xml, preview_excel
+from .importers import ImportError_, parse_excel, parse_gaeb90, parse_gaeb_xml, preview_excel
 from .importers.common import shorten
 from .rules import run_rules
 from .schemas import (
     AnalysisResult,
+    BoQDocument,
     ExcelMapping,
     ExcelPreview,
     Finding,
@@ -26,8 +28,22 @@ from .schemas import (
 logger = logging.getLogger("boq.service")
 
 GAEB_EXTENSIONS = (".x81", ".x83", ".x84", ".x86", ".xml")
+GAEB90_EXTENSIONS = (".d83", ".d84", ".d86")
 EXCEL_EXTENSIONS = (".xlsx", ".xlsm")
-ALLOWED_EXTENSIONS = GAEB_EXTENSIONS + EXCEL_EXTENSIONS
+ALLOWED_EXTENSIONS = GAEB_EXTENSIONS + GAEB90_EXTENSIONS + EXCEL_EXTENSIONS
+# GAEB 2000 (.p81 ... .p86, also written .p8x); the dataset has no sample of it.
+GAEB2000_EXTENSION = re.compile(r"^\.p8[0-9x]$")
+GAEB2000_MESSAGE = (
+    "GAEB 2000 (.p8x) wird nicht unterstützt, da keine Beispieldatei vorliegt. "
+    "Bitte als GAEB DA XML (.x83, .x84, .x86) oder GAEB 90 (.d83, .d84, .d86) exportieren."
+)
+# Field names of BoQDocument.missing_fields as shown to the estimator.
+MISSING_FIELD_LABELS = {
+    "quantity": "Mengen",
+    "unit": "Einheiten",
+    "short_text": "Positionstexte",
+    "long_text": "Positionstexte",
+}
 MAX_FILENAME_LENGTH = 200
 INVALID_MAPPING_MESSAGE = (
     "Die Spaltenzuordnung ist ungültig (z. B. eine Spalte doppelt zugeordnet)."
@@ -80,12 +96,26 @@ def _check_upload(filename: str | None, data: bytes) -> tuple[str, str]:
             "Das alte Excel-Format .xls wird nicht unterstützt. "
             "Bitte die Datei als .xlsx speichern."
         )
+    if GAEB2000_EXTENSION.match(extension):
+        raise ImportError_(GAEB2000_MESSAGE)
     if extension not in ALLOWED_EXTENSIONS:
         raise ImportError_(
             "Dieses Dateiformat wird nicht unterstützt. Bitte eine GAEB-DA-XML-Datei "
-            "(.x81, .x83, .x84, .x86 oder .xml) oder eine Excel-Datei (.xlsx, .xlsm) hochladen."
+            "(.x81, .x83, .x84, .x86 oder .xml), eine GAEB-90-Datei (.d83, .d84, .d86) "
+            "oder eine Excel-Datei (.xlsx, .xlsm) hochladen."
         )
     return name, extension
+
+
+def _skipped_rules_message(check_ids: list[str], document: BoQDocument) -> str:
+    """One German warning for all rules that did not run for lack of a field the file lacks."""
+    fields = list(dict.fromkeys(MISSING_FIELD_LABELS[name] for name in document.missing_fields))
+    origin = " (Angebotsabgabe D84)" if document.exchange_phase == "84" else ""
+    return (
+        f"Die Prüfungen {', '.join(sorted(check_ids))} wurden nicht ausgeführt: "
+        f"die Datei enthält keine {'/'.join(fields)}{origin}. "
+        "Bitte das zugehörige LV (D83 oder D86) hochladen."
+    )
 
 
 def parse_header_row(raw: str | None) -> int | None:
@@ -141,18 +171,27 @@ def analyse_upload(
     started = time.perf_counter()
     if extension in EXCEL_EXTENSIONS:
         document = parse_excel(data, name, mapping)
+    elif extension in GAEB90_EXTENSIONS:
+        document = parse_gaeb90(data, name)
     else:
         document = parse_gaeb_xml(data, name)
     parsed = time.perf_counter()
 
     failed_rules: list[str] = []
+    skipped_rules: list[str] = []
 
     def record_rule_failure(check_id: str, error: Exception) -> None:
         failed_rules.append(check_id)
         # Only the rule ID and exception type: the message could quote BoQ content.
         logger.error("rule_failed check_id=%s error=%s", check_id, type(error).__name__)
 
-    findings = _unique_findings(run_rules(document, on_error=record_rule_failure))
+    findings = _unique_findings(
+        run_rules(
+            document,
+            on_error=record_rule_failure,
+            on_skipped=lambda check_id, _fields: skipped_rules.append(check_id),
+        )
+    )
     finished = time.perf_counter()
 
     # A copy: the parsed document is never mutated, so a cached or reused document stays clean.
@@ -165,6 +204,11 @@ def analyse_upload(
                     "Die importierten Daten und die übrigen Ergebnisse bleiben erhalten."
                 )
             )
+        )
+
+    if skipped_rules:
+        import_log.warnings.append(
+            ImportIssue(message=_skipped_rules_message(skipped_rules, document))
         )
 
     project = Project(

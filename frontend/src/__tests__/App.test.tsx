@@ -5,7 +5,7 @@ import App from "../App";
 import { syntheticExcelPreview, syntheticExcelResult, syntheticResult } from "./syntheticResult";
 
 const fetchMock = vi.fn();
-const FILE_LABEL = "GAEB-XML- oder Excel-Datei auswählen";
+const FILE_LABEL = "GAEB-, GAEB-90- oder Excel-Datei auswählen";
 const EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -344,6 +344,69 @@ describe("App", () => {
   });
 });
 
+describe("App with GAEB 90 import", () => {
+  const gaeb90Result = {
+    ...syntheticResult,
+    project: {
+      ...syntheticResult.project,
+      filename: "LV.D86",
+      exchange_phase: "86",
+      source_format: "gaeb90" as const,
+    },
+  };
+
+  async function uploadAs(name: string) {
+    const input = screen.getByLabelText(FILE_LABEL) as HTMLInputElement;
+    await userEvent.upload(input, new File(["00"], name, { type: "application/octet-stream" }));
+    await userEvent.click(screen.getByRole("button", { name: "Importieren und prüfen" }));
+  }
+
+  it.each(["x.D86", "x.d84", "X.D83"])(
+    "uploads %s straight to /api/projects without the Excel preview",
+    async (name) => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(gaeb90Result));
+      render(<App />);
+      await uploadAs(name);
+      await screen.findByText("GAEB 90 · D86");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("/api/projects");
+      expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+      expect((init.body as FormData).get("mapping")).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Excel-Spalten zuordnen" })).toBeNull();
+      expect(screen.getAllByRole("article")).toHaveLength(5);
+    },
+  );
+
+  it("shows the German message of a refused GAEB 2000 file", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ detail: "GAEB 2000 (.p8x) wird nicht unterstützt, da keine Beispieldatei vorliegt." }, 422),
+    );
+    render(<App />);
+    // The picker offers "all files" as well, so a .p83 can still reach the server.
+    const user = userEvent.setup({ applyAccept: false });
+    const input = screen.getByLabelText(FILE_LABEL) as HTMLInputElement;
+    await user.upload(input, new File(["00"], "x.p83", { type: "application/octet-stream" }));
+    await user.click(screen.getByRole("button", { name: "Importieren und prüfen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("GAEB 2000 (.p8x) wird nicht unterstützt");
+  });
+
+  it("marks a possibly incomplete position in the BoQ table", async () => {
+    const damaged = {
+      ...gaeb90Result,
+      items: gaeb90Result.items.map((entry, index) =>
+        index === 1 ? { ...entry, possibly_incomplete: true } : entry,
+      ),
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse(damaged));
+    render(<App />);
+    await uploadAs("abgeschnitten.d86");
+    await screen.findByText("GAEB 90 · D86");
+    await userEvent.click(screen.getByRole("button", { name: /^Leistungsverzeichnis/ }));
+    expect(screen.getAllByText("möglicherweise unvollständig")).toHaveLength(1);
+  });
+});
+
 describe("App with Excel import", () => {
   async function chooseExcel(name = "lv.xlsx") {
     const input = screen.getByLabelText(FILE_LABEL) as HTMLInputElement;
@@ -367,11 +430,13 @@ describe("App with Excel import", () => {
     render(<App />);
     expect(screen.getByText("Schritt 1 · GAEB DA XML oder Excel")).toBeInTheDocument();
     expect(
-      screen.getByText("X81, X83, X84, X86 oder Excel (.xlsx) · maximal 25 MB · lokale Verarbeitung"),
+      screen.getByText(
+        "X81, X83, X84, X86, GAEB 90 (D83, D84, D86) oder Excel (.xlsx) · maximal 25 MB · lokale Verarbeitung",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(FILE_LABEL)).toHaveAttribute(
       "accept",
-      ".xml,.x81,.x83,.x84,.x86,.xlsx,.xlsm",
+      ".xml,.x81,.x83,.x84,.x86,.d83,.d84,.d86,.xlsx,.xlsm",
     );
     expect(
       screen.getByText("Import GAEB XML und Excel · formale Regelprüfung R01–R10"),

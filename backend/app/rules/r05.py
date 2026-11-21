@@ -7,7 +7,7 @@ from .similarity import normalize_text
 R05_MIN_LONG_TEXT_CHARS = 25
 
 
-@register_rule("R05")
+@register_rule("R05", requires=frozenset({"long_text"}))
 def check_long_text(document):
     findings = []
     for item in document.items:

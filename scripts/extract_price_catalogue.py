@@ -1,7 +1,11 @@
 """Extract a private project-price seed; never print source text or amounts.
 
-Run with Python 3.9+. Output JSON/CSV contain original private source content.
+Run with the project environment (uv run python scripts/extract_price_catalogue.py).
+Output JSON/CSV contain original private source content.
 The safe summary contains aggregate validation and completeness counts only.
+
+The fixed-width field readers live in backend/app/importers/gaeb90.py (the single GAEB 90
+reader of the repository); this script only adds the price-catalogue bookkeeping.
 """
 from pathlib import Path
 from decimal import Decimal, ROUND_HALF_UP
@@ -10,9 +14,15 @@ import argparse
 import csv
 import hashlib
 import json
-import re
+import sys
 
-DATA_DIR = Path('/Users/omarelfatairy/Desktop/My Computer/D/Mechatum/Challenge A Dataset')
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'backend'))
+
+from app.importers.gaeb90 import fixed_number, oz_parts, total_price, unit_price  # noqa: E402
+
+DATA_DIR_CANDIDATES = (ROOT / 'Dataset' / 'Challenge A Dataset', ROOT / 'Challenge A Dataset')
+DATA_DIR = next((path for path in DATA_DIR_CANDIDATES if path.is_dir()), DATA_DIR_CANDIDATES[-1])
 OUTPUT_DIR = Path(__file__).resolve().parent
 SOURCE_CONFIG = [
     ('Angebot AN24-0305.D84', 'cp1252', 'Angebot_AN24-0305'),
@@ -24,50 +34,6 @@ SOURCE_CONFIG = [
 
 def dec_string(value):
     return format(value, 'f')
-
-
-def fixed_number(raw, scale):
-    value = raw.strip()
-    if not value or not re.fullmatch(r'[+-]?\d+', value):
-        raise ValueError('Missing or malformed numeric fixed-width field')
-    return Decimal(value).scaleb(-scale)
-
-
-def unit_price(line):
-    # GAEB EP is a ten-digit cent field plus an optional tenth-cent digit.
-    # Blank optional digit means zero; dropping it would change scale.
-    cents = line[12:22]
-    tenth_cent = line[22:23]
-    sign = line[11:12]
-    if not cents.isdigit() or (tenth_cent != ' ' and not tenth_cent.isdigit()):
-        raise ValueError('Malformed unit-price field')
-    if sign not in (' ', '+', '-'):
-        raise ValueError('Malformed unit-price sign')
-    value = Decimal(cents).scaleb(-2) + Decimal(tenth_cent.strip() or '0').scaleb(-3)
-    return -value if sign == '-' else value
-
-
-def total_price(line):
-    sign = line[23:24]
-    if sign not in (' ', '+', '-'):
-        raise ValueError('Malformed total-price sign')
-    value = fixed_number(line[24:36], 2)
-    return -value if sign == '-' else value
-
-
-def oz_parts(raw, mask):
-    if len(raw) != 9 or len(mask) != 9:
-        raise ValueError('Unsupported OZ width')
-    result = []
-    offset = 0
-    for match in re.finditer(r'(.)\1*', mask):
-        width = len(match.group())
-        token = raw[offset:offset + width].strip()
-        offset += width
-        if not token:
-            continue
-        result.append(str(int(token)) if token.isdigit() else token)
-    return result
 
 
 def fresh_item(raw):

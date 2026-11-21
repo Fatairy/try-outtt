@@ -1,9 +1,17 @@
 import fs from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { BACKEND_URL, PROJEKT_004, SKIP_REASON, datasetFile, excelSamplePath } from "./dataset";
+import {
+  BACKEND_URL,
+  LV24069_D86,
+  PROJEKT_004,
+  SKIP_REASON,
+  datasetFile,
+  excelSamplePath,
+} from "./dataset";
 
 const IMPORT_BUTTON = "Importieren und prüfen";
 const FINDING_CARDS = "article.finding-card";
+const PAGE_SIZE = 50;
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -88,6 +96,52 @@ test.describe("Upload bis Befundliste", () => {
     await page.getByRole("searchbox").fill("0001");
     await expect(page.locator(".boq-table-panel tbody tr").first()).toBeVisible();
     expect(await page.locator(".boq-table-panel tbody tr").count()).toBeGreaterThanOrEqual(1);
+  });
+
+  test("GAEB 90 D86: Import, LV-Summe, Befunde, Seitenwechsel", async ({ page }) => {
+    const d86 = datasetFile(LV24069_D86);
+    test.skip(d86 === null, SKIP_REASON);
+
+    await page.goto("/");
+    await chooseFile(page, d86!);
+    const [uploadResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" && new URL(response.url()).pathname === "/api/projects",
+      ),
+      page.getByRole("button", { name: IMPORT_BUTTON }).click(),
+    ]);
+    expect(uploadResponse.status()).toBe(200);
+    const body = (await uploadResponse.json()) as { findings: unknown[] };
+    // The number of findings is read from the response: no rule counts are hard-coded here.
+    const findingCount = body.findings.length;
+
+    // Importprotokoll (F1.4, F1.7): Struktur, LV-Summe aus den Preissätzen, Quelle
+    await expect(metric(page, "Positionen")).toHaveText("197");
+    await expect(metric(page, "Titel und Untertitel")).toHaveText("35");
+    await expect(metric(page, "LV-Summe")).toContainText("536.991,65");
+    await expect(page.getByText("GAEB 90 · D86")).toBeVisible();
+    await expect(page.getByText("Import abgeschlossen")).toBeVisible();
+
+    // Befundliste, bei mehr als 50 Befunden seitenweise
+    await expect(page.getByRole("button", { name: `Prüfungsergebnisse ${findingCount}` })).toBeVisible();
+    if (findingCount > PAGE_SIZE) {
+      const pages = Math.ceil(findingCount / PAGE_SIZE);
+      await expect(page.locator(FINDING_CARDS)).toHaveCount(PAGE_SIZE);
+      await expect(page.getByText(`Seite 1 von ${pages}`)).toBeVisible();
+      await page.getByRole("button", { name: "Weiter" }).click();
+      await expect(page.getByText(`Seite 2 von ${pages}`)).toBeVisible();
+    } else {
+      await expect(page.locator(FINDING_CARDS)).toHaveCount(findingCount);
+    }
+
+    // Sprung zur Position mit hervorgehobener Zeile (F2.4)
+    await page
+      .locator(FINDING_CARDS)
+      .first()
+      .getByRole("button", { name: /Position und Textstelle anzeigen/ })
+      .click();
+    await expect(page.locator("tr.focused-row")).toBeVisible();
   });
 
   test("Excel: Spaltenzuordnung bestätigen und importieren", async ({ page }) => {

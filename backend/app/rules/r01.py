@@ -6,7 +6,7 @@ from .common import item_quote, make_finding
 from .registry import register_rule
 
 
-@register_rule("R01")
+@register_rule("R01", requires=frozenset({"quantity"}))
 def check_quantity(document):
     findings = []
     for item in document.items:

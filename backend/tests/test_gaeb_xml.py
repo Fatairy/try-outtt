@@ -366,10 +366,12 @@ def test_truncated_real_file_imports_the_readable_part_and_reports_the_damage(re
     assert document.import_log.title_count == len(document.nodes) >= 1
     (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
     assert f"({len(document.items)} Positionen)" in damage.message
-    assert f"OZ {document.items[-1].oz}" in damage.message
     assert "erneut exportieren" in damage.message
-    # PROJEKT_004 is a single-line file: there is no meaningful line to name.
+    # PROJEKT_004 is a single-line file: there is no meaningful line to name. Without a line
+    # the file is only reported as damaged: no claim of truncation and no OZ is named.
     assert damage.line is None and "Zeile" not in damage.message
+    assert "abgeschnitten" not in damage.message and "OZ" not in damage.message
+    assert [item.possibly_incomplete for item in document.items][-1] is True
 
 
 def test_truncated_multi_line_real_file_names_the_error_line(real_file):
@@ -381,9 +383,58 @@ def test_truncated_multi_line_real_file_names_the_error_line(real_file):
     assert damage.message.startswith(f"Die Datei ist ab Zeile {damage.line} beschädigt")
 
 
+def damaged_synthetic(count: int = 5) -> bytes:
+    """Synthetic file with `count` items on several lines (so that line numbers are meaningful)."""
+    items = [item_xml(f"{number:04d}") for number in range(1, count + 1)]
+    return minimal_xml(category_xml("01", itemlist(*items))).replace(b"><", b">\n<")
+
+
+def test_truncation_in_the_last_item_keeps_the_truncation_wording_and_names_the_item():
+    full = damaged_synthetic()
+    cut = full[: full.index(b'<Item ID="i0005"') + 60]
+    document = parse_gaeb_xml(cut, "abgeschnitten.x83")
+    (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
+    last = document.items[-1]
+    assert last.oz == "01.0005"
+    assert "beschädigt oder abgeschnitten" in damage.message
+    assert f"die letzte Position (OZ {last.oz}) kann unvollständig sein" in damage.message
+    assert damage.message.startswith(f"Die Datei ist ab Zeile {damage.line} beschädigt")
+    assert [item.oz for item in document.items if item.possibly_incomplete] == ["01.0005"]
+
+
+def test_mid_file_damage_does_not_claim_truncation_or_name_the_last_item():
+    full = damaged_synthetic()
+    # A mismatched closing tag in the first item; recovery still reads all five items.
+    damaged = full.replace(b"<Qty>1</Qty>\n<QU>m</QU>", b"<Qty>1</Qt>\n<QU>m</QU>", 1)
+    document = parse_gaeb_xml(damaged, "mitten.x83")
+    assert [item.oz for item in document.items][-1] == "01.0005"
+    (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
+    assert damage.line is not None
+    assert damage.message == (
+        f"Die Datei ist ab Zeile {damage.line} beschädigt. Importiert wurden die lesbaren Teile "
+        "(5 Positionen); Teile ab dieser Stelle können fehlen oder unvollständig sein. "
+        "Bitte die GAEB-Datei erneut exportieren."
+    )
+    assert "abgeschnitten" not in damage.message and "OZ" not in damage.message
+    # Only the item at the damage (the last one at or before the error line) is marked.
+    assert [item.oz for item in document.items if item.possibly_incomplete] == ["01.0001"]
+
+
+def test_damage_without_line_references_says_damaged_and_marks_the_last_item():
+    full = minimal_xml(category_xml("01", itemlist(item_xml("0001"), item_xml("0002"))))
+    document = parse_gaeb_xml(full[: full.index(b'<Item ID="i0002"') + 40], "einzeilig.x83")
+    (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
+    assert damage.line is None
+    assert "beschädigt" in damage.message
+    assert "abgeschnitten" not in damage.message and "OZ" not in damage.message
+    assert document.items[-1].possibly_incomplete is True
+    assert not any(item.possibly_incomplete for item in document.items[:-1])
+
+
 def test_complete_real_files_have_no_damage_entry(real_documents):
     for document in real_documents.values():
         assert not [i for i in document.import_log.unreadable if is_damage_entry(i)]
+        assert not any(item.possibly_incomplete for item in document.items)
 
 
 def test_truncation_inside_a_synthetic_item_keeps_the_items_before_it():
@@ -408,11 +459,16 @@ def test_recovered_file_without_any_item_is_fatal_with_the_original_message():
 
 
 def test_truncation_after_one_item_uses_the_singular_in_the_damage_entry():
-    full = minimal_xml(category_xml("01", itemlist(item_xml("0001"), item_xml("0002"))))
+    full = damaged_synthetic(2)
     document = parse_gaeb_xml(full[: full.index(b'<Item ID="i0002"')], "eine.x83")
     (damage,) = [i for i in document.import_log.unreadable if is_damage_entry(i)]
     assert [item.oz for item in document.items] == ["01.0001"]
     assert "(1 Position)" in damage.message and "OZ 01.0001" in damage.message
+    # Without line references the singular is used as well, but nothing else is claimed.
+    single_line = minimal_xml(category_xml("01", itemlist(item_xml("0001"), item_xml("0002"))))
+    short = parse_gaeb_xml(single_line[: single_line.index(b'<Item ID="i0002"')], "eine.x83")
+    (entry,) = [i for i in short.import_log.unreadable if is_damage_entry(i)]
+    assert "(1 Position)" in entry.message and "OZ" not in entry.message
 
 
 def test_recovery_keeps_entities_unresolved():

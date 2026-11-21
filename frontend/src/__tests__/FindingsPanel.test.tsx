@@ -7,6 +7,7 @@ import type { FindingReview, FindingReviewUpdate } from "../types";
 import {
   syntheticDuplicateFinding,
   syntheticLumpSumFinding,
+  syntheticManyFindings,
   syntheticResult,
 } from "./syntheticResult";
 
@@ -364,5 +365,159 @@ describe("FindingsPanel review (F2.5)", () => {
     finish();
     await waitFor(() => expect(within(card).queryByRole("alert")).toBeNull());
     expect(within(card).getByRole("button", { name: "Ablehnen" })).toBeEnabled();
+  });
+});
+
+describe("FindingsPanel draft comment and hint (hardening)", () => {
+  it("Zurücksetzen clears an unsaved draft even if the stored comment does not change", async () => {
+    // onReview resolves without changing the stored props, as when nothing was stored before.
+    const { onReview } = renderPanel();
+    const textarea = within(cardOf("f1")).getByLabelText("Kommentar") as HTMLTextAreaElement;
+    await userEvent.type(textarea, "nur ein Entwurf");
+    expect(textarea.value).toBe("nur ein Entwurf");
+    await userEvent.click(within(cardOf("f1")).getByRole("button", { name: "Zurücksetzen" }));
+    expect(onReview).toHaveBeenCalledWith("f1", { status: "open", comment: "" });
+    expect((within(cardOf("f1")).getByLabelText("Kommentar") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("tells that Bestätigen and Ablehnen save the comment as well", () => {
+    renderPanel();
+    for (const id of ["f1", "f2", "f3", "f4", "f5"]) {
+      expect(
+        within(cardOf(id)).getByText("Bestätigen und Ablehnen speichern den Kommentar mit."),
+      ).toBeVisible();
+    }
+  });
+});
+
+describe("FindingsPanel pagination (hardening)", () => {
+  const manyFindings = syntheticManyFindings(3000);
+  const navigationName = "Seiten der Befundliste";
+
+  function renderMany(findings = manyFindings) {
+    return renderPanel({ findings });
+  }
+
+  function navigation(): HTMLElement {
+    return screen.getByRole("navigation", { name: navigationName });
+  }
+
+  function firstShown(): string {
+    return /Synthetische Begruendung (\d+)/.exec(screen.getAllByRole("article")[0].textContent ?? "")?.[1] ?? "?";
+  }
+
+  it("renders only 50 of 3,000 findings and says which page it is", () => {
+    renderMany();
+    expect(screen.getAllByRole("article")).toHaveLength(50);
+    expect(screen.getByText("Seite 1 von 60")).toBeInTheDocument();
+    expect(screen.getByText("3.000 von 3.000 Befunden")).toBeInTheDocument();
+  });
+
+  it("goes to the next and the previous page; the buttons are disabled at the ends", async () => {
+    renderMany();
+    const nav = within(navigation());
+    expect(nav.getByRole("button", { name: "Zurück" })).toBeDisabled();
+    const firstOfPageOne = firstShown();
+    await userEvent.click(nav.getByRole("button", { name: "Weiter" }));
+    expect(screen.getByText("Seite 2 von 60")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(50);
+    expect(firstShown()).not.toBe(firstOfPageOne);
+    expect(nav.getByRole("button", { name: "Zurück" })).toBeEnabled();
+    await userEvent.click(nav.getByRole("button", { name: "Zurück" }));
+    expect(screen.getByText("Seite 1 von 60")).toBeInTheDocument();
+    expect(firstShown()).toBe(firstOfPageOne);
+  });
+
+  it("shows the remainder on the last page and disables Weiter there", async () => {
+    renderMany(syntheticManyFindings(120));
+    const nav = within(navigation());
+    await userEvent.click(nav.getByRole("button", { name: "Weiter" }));
+    await userEvent.click(nav.getByRole("button", { name: "Weiter" }));
+    expect(screen.getByText("Seite 3 von 3")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(20);
+    expect(nav.getByRole("button", { name: "Weiter" })).toBeDisabled();
+  });
+
+  it("returns to page 1 when the severity filter changes", async () => {
+    renderMany();
+    await userEvent.click(within(navigation()).getByRole("button", { name: "Weiter" }));
+    expect(screen.getByText("Seite 2 von 60")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Schwere"), "hoch");
+    expect(screen.getByText("Seite 1 von 20")).toBeInTheDocument();
+    expect(screen.getByText("1.000 von 3.000 Befunden")).toBeInTheDocument();
+  });
+
+  it("returns to page 1 for every other filter and when the filters are reset", async () => {
+    renderMany(syntheticManyFindings(120));
+    const next = () => userEvent.click(within(navigation()).getByRole("button", { name: "Weiter" }));
+    await next();
+    expect(screen.getByText("Seite 2 von 3")).toBeInTheDocument();
+    // 72 of the 120 findings belong to title 02: two pages, again starting on page 1.
+    await userEvent.selectOptions(screen.getByLabelText("Titel"), "02");
+    expect(screen.getByText("Seite 1 von 2")).toBeInTheDocument();
+    await next();
+    await userEvent.selectOptions(screen.getByLabelText("Kategorie"), "Fehler");
+    expect(screen.getByText("Seite 1 von 2")).toBeInTheDocument();
+    await next();
+    await userEvent.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
+    expect(screen.getByText("Seite 1 von 3")).toBeInTheDocument();
+    await next();
+    await userEvent.selectOptions(screen.getByLabelText("Quelle"), "Regel");
+    expect(screen.getByText("Seite 1 von 3")).toBeInTheDocument();
+    await next();
+    await userEvent.selectOptions(screen.getByLabelText("Bewertung"), "Offen");
+    expect(screen.getByText("Seite 1 von 3")).toBeInTheDocument();
+  }, 20_000);
+
+  it("keeps the jump button working on a card of page 2", async () => {
+    const { onJump } = renderMany();
+    await userEvent.click(within(navigation()).getByRole("button", { name: "Weiter" }));
+    const card = screen.getAllByRole("article")[0];
+    const number = /Synthetische Begruendung (\d+)/.exec(card.textContent ?? "")![1];
+    const index = Number(number) - 1;
+    const expectedItem = syntheticResult.items[index % syntheticResult.items.length].id;
+    await userEvent.click(
+      within(card).getByRole("button", { name: /Position und Textstelle anzeigen/ }),
+    );
+    expect(onJump).toHaveBeenCalledWith(expectedItem, `Synthetischer Befund ${number}`);
+  });
+
+  it("shows no navigation for 50 or fewer findings", () => {
+    renderMany(syntheticManyFindings(50));
+    expect(screen.getAllByRole("article")).toHaveLength(50);
+    expect(screen.queryByRole("navigation", { name: navigationName })).toBeNull();
+    expect(screen.queryByText(/^Seite \d+ von \d+$/)).toBeNull();
+  });
+
+  it("shows no navigation for the five findings of the synthetic result", () => {
+    renderPanel();
+    expect(screen.queryByRole("navigation", { name: navigationName })).toBeNull();
+  });
+
+  it("shows 51 findings on two pages", async () => {
+    renderMany(syntheticManyFindings(51));
+    expect(screen.getByText("Seite 1 von 2")).toBeInTheDocument();
+    await userEvent.click(within(navigation()).getByRole("button", { name: "Weiter" }));
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+  });
+
+  it("clamps the page when the list shrinks", async () => {
+    const props = {
+      nodes: syntheticResult.nodes,
+      items: syntheticResult.items,
+      reviews: {},
+      onReview: vi.fn().mockResolvedValue(undefined),
+      onJump: vi.fn(),
+    };
+    const { rerender } = render(<FindingsPanel findings={syntheticManyFindings(120)} {...props} />);
+    await userEvent.click(within(navigation()).getByRole("button", { name: "Weiter" }));
+    await userEvent.click(within(navigation()).getByRole("button", { name: "Weiter" }));
+    expect(screen.getByText("Seite 3 von 3")).toBeInTheDocument();
+    rerender(<FindingsPanel findings={syntheticManyFindings(60)} {...props} />);
+    expect(screen.getByText("Seite 2 von 2")).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(10);
+    rerender(<FindingsPanel findings={syntheticManyFindings(5)} {...props} />);
+    expect(screen.queryByRole("navigation", { name: navigationName })).toBeNull();
+    expect(screen.getAllByRole("article")).toHaveLength(5);
   });
 });

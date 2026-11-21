@@ -2,6 +2,21 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
+## F1.4: GAEB 90 import (D83/D84/D86) and findings-list hardening
+- GAEB 90 import (`backend/app/importers/gaeb90.py`, `parse_gaeb90`): .d83/.d84/.d86 (any case) into the common data model, encoding heuristic cp850/cp1252, rule applicability via `missing_fields` and `requires` (`rules/registry.py`, `run_rules(on_skipped=...)`). GAEB 2000 (.p8x) gives a German "nicht unterstützt" message.
+- Fixed-width primitives moved out of `scripts/extract_price_catalogue.py` into the importer; the script imports them and keeps its output byte-identical.
+- Rules: R01-R10 requirement declarations in each `rules/rNN.py`; R07 groups duplicate clusters (`rules/r07.py`).
+- Damage handling (`importers/gaeb_xml.py`): honest mid-file vs. truncation wording; `Item.possibly_incomplete` and reasoning suffix on findings of incomplete items.
+- Service/API: `.d83/.d84/.d86` accepted, skipped-check warnings, `source_format` 'gaeb90' (`service.py`, `main.py`, `schemas.py`).
+- Evaluation: GAEB 1990 sources are readable coverage; the 41 D86 subset items count as coverage (`evaluation.py`). Still "Genauigkeit nicht gemessen".
+- Frontend: upload accepts .d83/.d84/.d86, source label 'GAEB 90 · Dxx', incomplete badge (`UploadPanel.tsx`, `format.ts`, `BoqExplorer.tsx`); FindingsPanel paginates (50 per page), Zurücksetzen clears the draft, save hint (`FindingsPanel.tsx`).
+- Tests: `backend/tests/test_gaeb90.py`, `gaeb90_builders.py` (synthetic), dataset-gated real-file tests, e2e D86 case in `frontend/e2e/upload-flow.e2e.ts`.
+- Docs: plan `docs/claude/plans/f1-4-gaeb90-import.md`, ADR 0008-gaeb90 and [ADR 0011](adr/0011-f1-4-gaeb90-import-decisions.md).
+- Evaluation: 91 selected items (50 X83 + 41 D86), 0 approved labels, `evaluation_ready=false`; "Genauigkeit nicht gemessen: keine freigegebenen Labels"; 0 items outside measurable coverage.
+- Real-file results (observed, not labels): LV24069 D86 197 items, 536.991,65 €, findings R01 38, R02 38, R05 38, R07 3, R08 2. StBALV D86 249 items, 897.305,45 €, 31 findings. Angebot D84 274 items, 988.913,89 €, 2 findings with R05/R06/R07/R08/R09 skipped (warning). StBALV D84 249 price-only items, 1 finding (R03). D83 159 items unpriced.
+- Test run: pytest 621 passed, frontend 117 passed in 6 files, build OK, e2e 4 passed, price catalogue cmp identical.
+- Fix rounds: 0. Tokens before release: output tokens plan 54136, build 178166, verify 12568, release 0, total 244870 (the full total is added by the main session after the run).
+
 ## Milestones 1-3: gap closure and hardening
 - Shared OZ helper `backend/app/oz.py` (`oz_parts`, `segment_key`, `oz_key`); evaluation title scope uses it, so manifest and document match the same way.
 - Rules: R06 phrase-only 'bewehrung' exclusions in `backend/app/rules/config/r06_unit_fit.json`; `load_config` cache documented; ADR 0007 names the similarity constants.

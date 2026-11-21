@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatDecimal, formatPercent, severityLabels } from "../format";
 import type {
   BoQNode,
@@ -49,6 +49,8 @@ const reviewLabels: Record<ReviewStatus, string> = {
   rejected: "Abgelehnt",
 };
 
+/** The list shows this many findings per page: thousands of cards would freeze the browser. */
+const PAGE_SIZE = 50;
 const MAX_COMMENT_LENGTH = 2000;
 const SAVE_FAILED = "Die Bewertung konnte nicht gespeichert werden.";
 
@@ -99,6 +101,7 @@ function FindingCard({ finding, review, onReview, onJump }: CardProps) {
   }
 
   const commentId = `comment-${finding.id}`;
+  const hintId = `comment-hint-${finding.id}`;
   return (
     <article
       className={`finding-card severity-${finding.severity} review-${status}`}
@@ -173,7 +176,11 @@ function FindingCard({ finding, review, onReview, onJump }: CardProps) {
             type="button"
             className="text-button"
             disabled={saving}
-            onClick={() => save({ status: "open", comment: "" })}
+            onClick={() => {
+              // An unsaved draft is cleared too, also if the stored comment stays empty.
+              setDraft("");
+              void save({ status: "open", comment: "" });
+            }}
           >
             Zurücksetzen
           </button>
@@ -185,6 +192,7 @@ function FindingCard({ finding, review, onReview, onJump }: CardProps) {
             rows={2}
             maxLength={MAX_COMMENT_LENGTH}
             value={draft}
+            aria-describedby={hintId}
             onChange={(event) => setDraft(event.target.value)}
           />
         </label>
@@ -196,6 +204,9 @@ function FindingCard({ finding, review, onReview, onJump }: CardProps) {
         >
           Kommentar speichern
         </button>
+        <p className="review-hint" id={hintId}>
+          Bestätigen und Ablehnen speichern den Kommentar mit.
+        </p>
         {failed && (
           <p className="review-error" role="alert">
             {SAVE_FAILED}
@@ -253,6 +264,8 @@ export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJum
   const [titleId, setTitleId] = useState(ALL);
   const [source, setSource] = useState(ALL);
   const [reviewFilter, setReviewFilter] = useState(ALL);
+  const [page, setPage] = useState(1);
+  const listTop = useRef<HTMLDivElement>(null);
 
   const titles = useMemo(() => orderedTitles(nodes), [nodes]);
   const nodeOfItem = useMemo(() => new Map(items.map((item) => [item.id, item.node_id])), [items]);
@@ -298,6 +311,28 @@ export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJum
     setTitleId(ALL);
     setSource(ALL);
     setReviewFilter(ALL);
+    setPage(1);
+  }
+
+  /** A filter change always starts again on the first page. */
+  function filterChange(setter: (value: string) => void) {
+    return (event: { target: { value: string } }) => {
+      setter(event.target.value);
+      setPage(1);
+    };
+  }
+
+  // The page is clamped when the list shrinks (filters, a smaller result, rejected findings).
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageFindings = useMemo(
+    () => visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [currentPage, visible],
+  );
+
+  function goToPage(next: number) {
+    setPage(next);
+    listTop.current?.scrollIntoView?.({ block: "start" });
   }
 
   return (
@@ -323,7 +358,7 @@ export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJum
               <select
                 id={`${idPrefix}-category`}
                 value={category}
-                onChange={(event) => setCategory(event.target.value)}
+                onChange={filterChange(setCategory)}
               >
                 <option value={ALL}>Alle</option>
                 <option value="error">{categoryLabels.error}</option>
@@ -336,7 +371,7 @@ export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJum
               <select
                 id={`${idPrefix}-severity`}
                 value={severity}
-                onChange={(event) => setSeverity(event.target.value)}
+                onChange={filterChange(setSeverity)}
               >
                 <option value={ALL}>Alle</option>
                 <option value="high">{severityFilterLabels.high}</option>
@@ -349,7 +384,7 @@ export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJum
               <select
                 id={`${idPrefix}-title`}
                 value={titleId}
-                onChange={(event) => setTitleId(event.target.value)}
+                onChange={filterChange(setTitleId)}
               >
                 <option value={ALL}>Alle Titel</option>
                 {titles.map(({ node, depth }) => (
@@ -365,7 +400,7 @@ export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJum
               <select
                 id={`${idPrefix}-source`}
                 value={source}
-                onChange={(event) => setSource(event.target.value)}
+                onChange={filterChange(setSource)}
               >
                 <option value={ALL}>Alle</option>
                 <option value="rule">{sourceLabels.rule}</option>
@@ -377,7 +412,7 @@ export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJum
               <select
                 id={`${idPrefix}-review`}
                 value={reviewFilter}
-                onChange={(event) => setReviewFilter(event.target.value)}
+                onChange={filterChange(setReviewFilter)}
               >
                 <option value={ALL}>Alle</option>
                 <option value={NOT_REJECTED}>Ohne abgelehnte</option>
@@ -405,17 +440,40 @@ export function FindingsPanel({ findings, nodes, items, reviews, onReview, onJum
               <p>Bitte die Auswahl ändern oder die Filter zurücksetzen.</p>
             </div>
           ) : (
-            <div className="finding-list">
-              {visible.map((finding) => (
-                <FindingCard
-                  key={finding.id}
-                  finding={finding}
-                  review={reviews[finding.id]}
-                  onReview={onReview}
-                  onJump={onJump}
-                />
-              ))}
-            </div>
+            <>
+              <div className="finding-list" ref={listTop}>
+                {pageFindings.map((finding) => (
+                  <FindingCard
+                    key={finding.id}
+                    finding={finding}
+                    review={reviews[finding.id]}
+                    onReview={onReview}
+                    onJump={onJump}
+                  />
+                ))}
+              </div>
+              {pageCount > 1 && (
+                <nav className="pagination" aria-label="Seiten der Befundliste">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={currentPage <= 1}
+                    onClick={() => goToPage(currentPage - 1)}
+                  >
+                    Zurück
+                  </button>
+                  <span>{`Seite ${currentPage} von ${pageCount}`}</span>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={currentPage >= pageCount}
+                    onClick={() => goToPage(currentPage + 1)}
+                  >
+                    Weiter
+                  </button>
+                </nav>
+              )}
+            </>
           )}
         </>
       )}

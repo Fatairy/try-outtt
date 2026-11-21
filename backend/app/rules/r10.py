@@ -18,7 +18,7 @@ R10_SHARE_THRESHOLD_PERCENT = Decimal(5)
 R10_HIGH_SHARE_PERCENT = Decimal(20)
 
 
-@register_rule("R10")
+@register_rule("R10", requires=frozenset({"quantity", "unit"}))
 def check_lump_sums(document):
     log = document.import_log
     total = log.total_amount

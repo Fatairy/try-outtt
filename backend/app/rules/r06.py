@@ -95,7 +95,7 @@ def load_config(path: Path) -> tuple[UnitFitEntry, ...]:
     return tuple(_parse_entry(entry, position) for position, entry in enumerate(raw, start=1))
 
 
-@register_rule("R06")
+@register_rule("R06", requires=frozenset({"unit", "short_text"}))
 def check_unit_fit(document):
     entries = load_config(CONFIG_PATH)
     findings = []

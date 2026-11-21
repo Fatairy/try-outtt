@@ -316,8 +316,10 @@ def test_r07_hits_same_text_with_different_unit_as_medium():
     assert finding.item_numbers == ["01.0001", "05.0007"]
     assert len(finding.item_ids) == 2
     assert finding.quote == FLANSCH
-    assert "OZ 05.0007" in finding.reasoning
-    assert "„StWo“ / „Std“" in finding.reasoning
+    assert finding.reasoning == (
+        "2 Positionen mit nahezu gleichem Text und abweichender Einheit "
+        "(„StWo“ / „Std“): OZ 01.0001, 05.0007."
+    )
 
 
 def test_r07_hits_same_text_and_unit_with_different_quantity_as_low():
@@ -345,15 +347,77 @@ def test_r07_hits_nearly_identical_text():
     assert len(run(document, "R07")) == 1
 
 
-def test_r07_hits_one_finding_per_pair():
+def test_r07_reports_one_finding_per_cluster():
     items = [
         make_item("01.0001", short_text=FLANSCH, unit="St"),
         make_item("01.0002", short_text=FLANSCH, unit="Std"),
         make_item("01.0003", short_text=FLANSCH, unit="St"),
     ]
+    (finding,) = run(make_document(items), "R07")
+    assert finding.item_numbers == ["01.0001", "01.0002", "01.0003"]
+    assert len(finding.item_ids) == 3
+    assert finding.severity is Severity.MEDIUM
+    assert "St" in finding.reasoning and "Std" in finding.reasoning
+    assert finding.reasoning.startswith("3 Positionen mit nahezu gleichem Text")
+    assert finding.quote == FLANSCH
+
+
+def test_r07_hits_one_finding_per_cluster_of_quantity_differences_as_low():
+    items = [
+        make_item("01.0001", short_text=FLANSCH, unit="St", quantity="2"),
+        make_item("01.0002", short_text=FLANSCH, unit="St", quantity="3.5"),
+        make_item("01.0003", short_text=FLANSCH, unit="St", quantity="2"),
+        make_item("01.0004", short_text=FLANSCH, unit="St", quantity="7"),
+    ]
+    (finding,) = run(make_document(items), "R07")
+    assert finding.severity is Severity.LOW
+    assert finding.item_numbers == ["01.0001", "01.0002", "01.0003", "01.0004"]
+    assert "abweichender Menge" in finding.reasoning
+    assert "2 / 3,5 / 7 St" in finding.reasoning
+
+
+def test_r07_reports_separate_clusters_separately_in_document_order():
+    other = "Kabelrinne 200 mm liefern und montieren, Stahl verzinkt"
+    items = [
+        make_item("01.0001", short_text=other, unit="m"),
+        make_item("01.0002", short_text=FLANSCH, unit="St"),
+        make_item("01.0003", short_text=other, unit="Std"),
+        make_item("01.0004", short_text=FLANSCH, unit="Std"),
+    ]
     findings = run(make_document(items), "R07")
-    pairs = sorted(tuple(f.item_numbers) for f in findings)
-    assert pairs == [("01.0001", "01.0002"), ("01.0002", "01.0003")]
+    assert sorted(f.item_numbers for f in findings) == [
+        ["01.0001", "01.0003"],
+        ["01.0002", "01.0004"],
+    ]
+
+
+def test_r07_joins_a_chain_of_similar_texts_into_one_cluster():
+    base = "Rohrleitung aus Kunststoff liefern und verlegen einschließlich Formstücken"
+    items = [
+        make_item("01.0001", short_text=base, unit="m"),
+        make_item("01.0002", short_text=base + ".", unit="m"),
+        make_item("01.0003", short_text=base + "..", unit="Std"),
+    ]
+    (finding,) = run(make_document(items), "R07")
+    assert finding.item_numbers == ["01.0001", "01.0002", "01.0003"]
+
+
+def test_r07_names_at_most_ten_item_numbers_and_counts_the_rest():
+    items = [
+        make_item(f"01.{index:04d}", short_text=FLANSCH, unit="Std" if index == 12 else "St")
+        for index in range(1, 14)
+    ]
+    (finding,) = run(make_document(items), "R07")
+    assert len(finding.item_numbers) == 13 and len(finding.item_ids) == 13
+    assert finding.reasoning.startswith("13 Positionen mit nahezu gleichem Text")
+    assert "OZ 01.0001, 01.0002" in finding.reasoning
+    assert "01.0010" in finding.reasoning and "01.0011" not in finding.reasoning
+    assert "und 3 weitere" in finding.reasoning
+
+
+def test_r07_does_not_hit_a_cluster_with_equal_units_and_quantities():
+    items = [make_item(f"01.{index:04d}", short_text=FLANSCH, unit="St") for index in range(1, 6)]
+    assert run(make_document(items), "R07") == []
 
 
 def test_r07_does_not_hit_same_text_unit_and_quantity():
@@ -426,7 +490,8 @@ def test_r07_is_fast_on_2000_items_with_50_repeated_texts():
     started = time.perf_counter()
     findings = run(document, "R07")
     assert time.perf_counter() - started < 2
-    assert len(findings) == 50 * 39
+    # One finding per text cluster of 40 items (was one per pair: 50 * 39 = 1,950).
+    assert len(findings) == 50
 
 
 def test_r07_stays_fast_when_thousands_of_items_share_one_bucket():

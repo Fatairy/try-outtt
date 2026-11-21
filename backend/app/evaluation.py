@@ -13,6 +13,9 @@ Label shape (data/ground_truth.json -> "labels"):
     reviewed_at, evidence_location, rationale, exhaustive (every issue of this check was
     annotated within the scope, so unmatched findings there are false positives).
 
+Sources in GAEB 90 (format "GAEB 1990 ...") are read with the fixed-width importer; their items
+are located by the record number of the 21 record ("gaeb90_item_record").
+
 Matching: a finding matches a positive label if it has the same check_id and its item set
 equals the label's item set (scope item) or lies within the title/document scope.
 
@@ -30,7 +33,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .formatting import decimal_de
-from .importers import ImportError_, parse_gaeb_xml
+from .importers import ImportError_, parse_gaeb90, parse_gaeb_xml
 from .oz import oz_parts
 from .rules import run_rules
 from .schemas import Finding, Item
@@ -38,7 +41,6 @@ from .schemas import Finding, Item
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GROUND_TRUTH = REPO_ROOT / "data" / "ground_truth.json"
 SCORED_OUTCOMES = frozenset({"issue_present", "issue_absent"})
-UNSUPPORTED_GAEB90 = "nicht einlesbar (GAEB 90 noch nicht unterstützt)"
 
 MESSAGE_MISSING_FILE = "Keine Labels vorhanden, Genauigkeit nicht gemessen"
 PREFIX_NOT_MEASURED = "Genauigkeit nicht gemessen"
@@ -173,10 +175,8 @@ def load_sources(
                 selected_items=selected.get(source_id, 0),
             )
 
-        if source_format.startswith("GAEB 1990"):
-            states[source_id] = state("unreadable", UNSUPPORTED_GAEB90)
-            continue
-        if "XML" not in source_format:
+        is_gaeb90 = source_format.startswith("GAEB 1990")
+        if not is_gaeb90 and "XML" not in source_format:
             states[source_id] = state("unreadable", "nicht einlesbar (Format nicht unterstützt)")
             continue
         path = _locate(root, str(source.get("path", "")))
@@ -190,7 +190,9 @@ def load_sources(
             )
             continue
         try:
-            document = parse_gaeb_xml(data, path.name)
+            document = (
+                parse_gaeb90(data, path.name) if is_gaeb90 else parse_gaeb_xml(data, path.name)
+            )
         except ImportError_:
             states[source_id] = state("error", "Quelldatei nicht lesbar, nicht ausgewertet")
             continue
@@ -223,8 +225,6 @@ def _default_states(
         source_format = str(source.get("format", ""))
         if source_id in analyses:
             kind, message = "ok", "eingelesen"
-        elif source_format.startswith("GAEB 1990"):
-            kind, message = "unreadable", UNSUPPORTED_GAEB90
         else:
             kind, message = "missing", "nicht geladen, nicht ausgewertet"
         states[source_id] = SourceStatus(
@@ -276,21 +276,26 @@ def _scope_item_ids(
     if not label.item_refs:
         return None
     by_xml_id: dict[str, list[str]] = defaultdict(list)
+    by_record: dict[int, list[str]] = defaultdict(list)
     for item in analysis.items:
         if item.source_id:
             by_xml_id[item.source_id].append(item.id)
+        if item.source_line is not None:
+            by_record[item.source_line].append(item.id)
     resolved: set[str] = set()
     for reference in label.item_refs:
         entry = manifest_by_ref.get(reference)
         locator = (entry or {}).get("source_locator") or {}
-        if (
-            entry is None
-            or entry.get("source_id") != label.source_id
-            or locator.get("kind") != "xml_item_id"
-            or locator.get("xml_id") not in by_xml_id
-        ):
+        if entry is None or entry.get("source_id") != label.source_id:
             return None
-        resolved.update(by_xml_id[locator["xml_id"]])
+        kind = locator.get("kind")
+        if kind == "xml_item_id" and locator.get("xml_id") in by_xml_id:
+            resolved.update(by_xml_id[locator["xml_id"]])
+        elif kind == "gaeb90_item_record" and locator.get("item_record_number") in by_record:
+            # The record number (SATZNR) of the 21 record is the source line of the GAEB 90 item.
+            resolved.update(by_record[locator["item_record_number"]])
+        else:
+            return None
     return resolved
 
 

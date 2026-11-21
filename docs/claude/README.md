@@ -9,8 +9,9 @@ Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requ
 - Milestone 2 (rules R01-R10 + evaluation against approved labels): done, see the Milestone 2 entry in [CHANGELOG.md](CHANGELOG.md) for the commit and the real-file finding counts. Plan and task status: [plan.md](plan.md).
 - Milestone 3 (Excel import with automatic column detection and manual mapping): done, see the Milestone 3 entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0008](adr/0008-excel-import-mapping.md).
 - Milestones 1-3: gap closure and hardening done, see the entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0010](adr/0010-gap-closure-m1-m3.md).
-- Next: milestone 4 (checks L01-L06 and N01-N08 by language model). Update [plan.md](plan.md), [CHANGELOG.md](CHANGELOG.md) and the ADRs when you finish it.
-- Label status: 91 selected items, 0 approved labels, `evaluation_ready=false`. **Accuracy is "nicht gemessen"** until a reviewer approves labels in `data/ground_truth.json`. The 41 D86 items are outside the measurable coverage (GAEB 90 is not importable yet).
+- F1.4: GAEB 90 import (D83/D84/D86) and findings-list hardening done, see the entry in [CHANGELOG.md](CHANGELOG.md), [ADR 0008-gaeb90](adr/0008-gaeb90-import.md) and [ADR 0011](adr/0011-f1-4-gaeb90-import-decisions.md).
+- Next is still milestone 4 (checks L01-L06 and N01-N08 by language model). Update [plan.md](plan.md), [CHANGELOG.md](CHANGELOG.md) and the ADRs when you finish it.
+- Label status: 91 selected items, 0 approved labels, `evaluation_ready=false`. **Accuracy is "nicht gemessen"** until a reviewer approves labels in `data/ground_truth.json`. The 41 D86 items are readable coverage since the GAEB 90 import (F1.4, [ADR 0008-gaeb90](adr/0008-gaeb90-import.md)); they are still not scored.
 - At hand-over: 399 backend tests (pytest) and 76 frontend tests (vitest) are green.
 
 ## Commands
@@ -50,6 +51,7 @@ Upload-test addition (21 November 2026): [XML/Excel test guide](../upload_test_d
 | [0006](adr/0006-rule-registry-and-isolation.md) | Rule registry, per-rule error isolation, logs without BoQ content |
 | [0007](adr/0007-similarity-number-signature-buckets.md) | Number-signature buckets for similarity; bounded pair generation |
 | [0008](adr/0008-excel-import-mapping.md) | Excel import: stateless preview and re-send, hierarchy from OZ prefixes, eight accepted defaults |
+| [0008-gaeb90](adr/0008-gaeb90-import.md) | GAEB 90 import (D83/D84/D86): verified record layout, encoding heuristic, rule applicability for D84, R07 clusters, paginated findings list |
 
 ## History
 

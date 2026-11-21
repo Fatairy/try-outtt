@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
-from app.importers import parse_gaeb_xml
+from app.importers import parse_gaeb90, parse_gaeb_xml
 from app.main import app
 from app.schemas import BoQDocument
 
@@ -20,6 +20,13 @@ NUMMER_001 = "[NUMMER_001]_leer.X83"
 NUMMER_8209 = "8209.003_Leistungsverzeichnis_leer.X83"
 SAS_501 = "501-24-01_GAEB-XML_sas.x83"
 REAL_XML_FILES = (PROJEKT_004, NUMMER_8209, NUMMER_001, SAS_501)
+
+D83_8209 = "8209.003_Leistungsverzeichnis_leer.D83"
+D84_ANGEBOT = "Angebot AN24-0305.D84"
+D84_STBA = "StBALV23040.D84"
+D86_STBA = "StBALV23040.D86"
+D86_LV24069 = "[ORT_024] LV24069.D86"
+REAL_GAEB90_FILES = (D83_8209, D84_ANGEBOT, D84_STBA, D86_STBA, D86_LV24069)
 
 
 @pytest.fixture(autouse=True)
@@ -55,6 +62,13 @@ def real_file(dataset_dir):
 def real_documents(real_file) -> dict[str, BoQDocument]:
     return {
         name: parse_gaeb_xml(real_file(name).read_bytes(), name) for name in REAL_XML_FILES
+    }
+
+
+@pytest.fixture(scope="session")
+def real_gaeb90_documents(real_file) -> dict[str, BoQDocument]:
+    return {
+        name: parse_gaeb90(real_file(name).read_bytes(), name) for name in REAL_GAEB90_FILES
     }
 
 

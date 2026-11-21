@@ -29,6 +29,8 @@ export interface Item {
   lump_sum?: boolean;
   source_id: string | null;
   source_line: number | null;
+  /** A damaged or truncated file may have cut this position off; its findings say so. */
+  possibly_incomplete?: boolean;
 }
 
 export interface Finding {
@@ -98,7 +100,7 @@ export interface Project {
   id: string;
   filename: string;
   exchange_phase: string | null;
-  source_format?: "gaeb_xml" | "excel";
+  source_format?: "gaeb_xml" | "excel" | "gaeb90";
   excel_mapping?: ExcelMapping | null;
   source_sha256: string;
   created_at: string;

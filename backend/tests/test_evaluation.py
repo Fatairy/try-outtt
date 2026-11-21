@@ -5,6 +5,7 @@ only lives in memory or in tmp_path. The real data/ directory is read at most on
 written. Accuracy is only ever computed from approved labels.
 """
 
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -13,6 +14,18 @@ from pathlib import Path
 
 import pytest
 from builders import make_document, make_item
+from gaeb90_builders import (
+    assemble,
+    group_begin,
+    group_end,
+    group_label,
+    header,
+    item,
+    price,
+    raw_oz,
+    short_text,
+    total_record,
+)
 
 from app.evaluation import (
     SourceAnalysis,
@@ -357,14 +370,153 @@ def test_per_check_coverage_is_reported():
 # --------------------------------------------------------------- D86 coverage
 
 
-def test_d86_items_are_outside_the_measurable_coverage():
-    report = run_evaluation(ground_truth(label()), [], d86_items=41)
-    assert report.outside_coverage_items == 41
+def synthetic_d86() -> tuple[bytes, int]:
+    """A SYNTHETIC D86 with one item without quantity (R01) and the record number of its 21."""
+    group, oz = raw_oz(1), raw_oz(1, None, 1)
+    records = [
+        header("86"),
+        group_begin(group),
+        group_label("Titel"),
+        item(oz, "0.000", "m"),
+        price(oz, "1.00", "0.00", "0.000"),
+        short_text("Position ohne Menge"),
+        group_end(group),
+        total_record(None, 1),
+    ]
+    # The 21 record is the fourth record of the file: its record number is 4.
+    return assemble(records), 4
+
+
+def write_d86(root: Path, *, sha256: str | None = None) -> str:
+    data, _ = synthetic_d86()
+    target_dir = root / "Challenge A Dataset"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    (target_dir / "synthetic.D86").write_bytes(data)
+    return sha256 or hashlib.sha256(data).hexdigest()
+
+
+def d86_manifest(sha256: str, *, record: int = 4) -> dict:
+    return {
+        "synthetic": True,
+        "sources": [
+            {
+                "source_id": D86_SOURCE,
+                "path": "Challenge A Dataset/synthetic.D86",
+                "format": "GAEB 1990 D86",
+                "sha256": sha256,
+            }
+        ],
+        "items": [
+            {
+                "item_ref": "GTI-D1",
+                "source_id": D86_SOURCE,
+                "oz": "1.1",
+                "oz_parts": ["1", "1"],
+                "source_locator": {"kind": "gaeb90_item_record", "item_record_number": record},
+                "review_status": "pending",
+            }
+        ],
+    }
+
+
+def write_d86_ground_truth(root: Path, manifest_data: dict, labels: list[dict]) -> Path:
+    data_dir = root / "data"
+    (data_dir / "evaluation").mkdir(parents=True)
+    (data_dir / "evaluation" / "subset_manifest.json").write_text(
+        json.dumps(manifest_data), encoding="utf-8"
+    )
+    path = data_dir / "ground_truth.json"
+    path.write_text(
+        json.dumps(
+            {
+                "synthetic": True,
+                "evaluation_ready": True,
+                "subset_manifest": "evaluation/subset_manifest.json",
+                "labels": labels,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_a_readable_d86_is_inside_the_measurable_coverage(tmp_path):
+    sha256 = write_d86(tmp_path)
+    path = write_d86_ground_truth(tmp_path, d86_manifest(sha256), [])
+    report = evaluate_files(path, root=tmp_path)
+    (source,) = report.sources
+    assert source.state == "ok"
+    assert source.message == "eingelesen, SHA-256 geprüft"
+    assert source.selected_items == 1
+    assert report.outside_coverage_items == 0
+    assert report.status == "not_measured"  # no approved labels
+    assert "keine freigegebenen Labels" in report.reason
+    assert "Quelle SRC-SYNTHETIC-D86: eingelesen, SHA-256 geprüft" in format_report(report)
+    assert "Positionen außerhalb der messbaren Abdeckung: 0" in format_report(report)
+
+
+def test_a_missing_d86_file_stays_missing_and_outside_the_coverage(tmp_path):
+    path = write_d86_ground_truth(tmp_path, d86_manifest("0" * 64), [])
+    report = evaluate_files(path, root=tmp_path)
+    assert report.sources[0].state == "missing"
+    assert report.outside_coverage_items == 1
+
+
+def test_a_d86_with_a_wrong_hash_is_not_scored(tmp_path):
+    write_d86(tmp_path)
+    path = write_d86_ground_truth(tmp_path, d86_manifest("f" * 64), [])
+    report = evaluate_files(path, root=tmp_path)
+    assert report.sources[0].state == "hash_mismatch"
+    assert report.outside_coverage_items == 1
+
+
+def test_a_d86_label_resolves_the_gaeb90_item_record_locator_and_is_scored(tmp_path):
+    sha256 = write_d86(tmp_path)
+    labels = [label(source_id=D86_SOURCE, item_refs=["GTI-D1"], label_id="D1", check_id="R01")]
+    path = write_d86_ground_truth(tmp_path, d86_manifest(sha256), labels)
+    report = evaluate_files(path, root=tmp_path)
+    # R01 reports the item without quantity; the label says the issue is present.
+    assert report.status == "measured"
+    assert (report.true_positives, report.false_negatives) == (1, 0)
+    assert report.outside_coverage_items == 0
+
+
+def test_an_unresolvable_gaeb90_record_number_is_not_scored(tmp_path):
+    sha256 = write_d86(tmp_path)
+    labels = [label(source_id=D86_SOURCE, item_refs=["GTI-D1"], label_id="D1", check_id="R01")]
+    path = write_d86_ground_truth(tmp_path, d86_manifest(sha256, record=9999), labels)
+    report = evaluate_files(path, root=tmp_path)
+    assert report.scored_labels == 0 and report.unresolved_labels == 1
+    assert report.status == "not_measured"
+
+
+def test_unknown_non_xml_non_gaeb90_formats_stay_unreadable(tmp_path):
+    manifest_data = d86_manifest("0" * 64)
+    manifest_data["sources"][0]["format"] = "PDF"
+    path = write_d86_ground_truth(tmp_path, manifest_data, [])
+    report = evaluate_files(path, root=tmp_path)
+    assert report.sources[0].state == "unreadable"
+    assert report.outside_coverage_items == 1
+
+
+def test_the_real_d86_subset_is_readable_coverage_but_still_not_measured():
+    path = ROOT / "data" / "ground_truth.json"
+    if not path.is_file():
+        pytest.skip("data/ground_truth.json is not part of this checkout")
+    truth = json.loads(path.read_text(encoding="utf-8"))
+    if truth.get("evaluation_ready") or truth.get("labels"):
+        pytest.skip("real labels exist; the draft expectation does not apply any more")
+    report = evaluate_files(path, root=ROOT)
     states = {entry.source_id: entry for entry in report.sources}
-    assert states[D86_SOURCE].state == "unreadable"
-    assert "nicht einlesbar (GAEB 90 noch nicht unterstützt)" in states[D86_SOURCE].message
-    assert states[SOURCE].state == "ok"
-    assert "41" in format_report(report)
+    if states["SRC-LV24069-D86"].state == "missing":
+        pytest.skip("the original D86 is not part of this checkout")
+    assert report.status == "not_measured"
+    assert "keine freigegebenen Labels" in report.reason
+    assert states["SRC-LV24069-D86"].state == "ok"
+    assert states["SRC-LV24069-D86"].selected_items == 41
+    assert report.outside_coverage_items == 0
+    assert report.selected_items == 91
+    assert report.recall is None and report.precision is None
 
 
 def test_a_label_on_an_unreadable_source_is_not_scored():

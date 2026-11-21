@@ -86,6 +86,8 @@ class Item(BaseModel):
     unit_text: str | None = None
     unit_price_text: str | None = None
     total_price_text: str | None = None
+    # A damaged or truncated file may have cut this item off; its findings carry a note.
+    possibly_incomplete: bool = False
 
 
 class Finding(BaseModel):
@@ -155,7 +157,7 @@ class Project(BaseModel):
     id: str
     filename: str
     exchange_phase: str | None = None
-    source_format: Literal["gaeb_xml", "excel"] = "gaeb_xml"
+    source_format: Literal["gaeb_xml", "excel", "gaeb90"] = "gaeb_xml"
     excel_mapping: ExcelMapping | None = None
     source_sha256: str
     created_at: datetime
@@ -163,14 +165,19 @@ class Project(BaseModel):
     preliminary_remarks: list[str] = Field(default_factory=list)
 
 
+MissingField = Literal["quantity", "unit", "short_text", "long_text"]
+
+
 class BoQDocument(BaseModel):
     nodes: list[BoQNode]
     items: list[Item]
     import_log: ImportLog
     exchange_phase: str | None = None
-    source_format: Literal["gaeb_xml", "excel"] = "gaeb_xml"
+    source_format: Literal["gaeb_xml", "excel", "gaeb90"] = "gaeb_xml"
     excel_mapping: ExcelMapping | None = None
     preliminary_remarks: list[str] = Field(default_factory=list)
+    # Fields the file format does not carry (GAEB 90 D84): rules that need them are skipped.
+    missing_fields: list[MissingField] = Field(default_factory=list)
 
 
 class ReviewStatus(StrEnum):

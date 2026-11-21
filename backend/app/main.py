@@ -39,7 +39,7 @@ async def too_large_handler(_: Request, error: service.UploadTooLargeError) -> J
 
 
 NO_FILE_MESSAGE = (
-    "Es wurde keine Datei übermittelt. Bitte eine GAEB-XML- oder Excel-Datei auswählen."
+    "Es wurde keine Datei übermittelt. Bitte eine GAEB-XML-, GAEB-90- oder Excel-Datei auswählen."
 )
 INVALID_REQUEST_MESSAGE = "Die Anfrage enthält ungültige Angaben. Bitte die Eingaben prüfen."
 INVALID_REVIEW_MESSAGE = (

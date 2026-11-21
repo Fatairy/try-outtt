@@ -183,21 +183,50 @@ def _read_root(data: bytes, label: str) -> tuple[etree._Element | None, int | No
 
 
 def _damage_issue(context: _Context, error_line: int) -> ImportIssue:
-    """Unreadable entry for a damaged or truncated file; names the line only if it is meaningful."""
-    count = len(context.items)
+    """Unreadable entry for a damaged or truncated file; marks the items that may be cut off.
+
+    Truncation is only claimed when the error lies at or after the last item that was read
+    (then that item is named); damage before the last item is mid-file damage, and without
+    line references nothing is known about where the damage is.
+    """
+    items = context.items
+    count = len(items)
     noun = "Position" if count == 1 else "Positionen"
-    where = f"ab Zeile {error_line} " if context.line_references else ""
-    last = (
-        f"; die letzte Position (OZ {context.items[-1].oz}) kann unvollständig sein"
-        if context.items
-        else ""
-    )
+    advice = "Bitte die GAEB-Datei erneut exportieren."
+    if not context.line_references:
+        if items:
+            items[-1].possibly_incomplete = True
+        return ImportIssue(
+            message=(
+                f"Die Datei ist beschädigt. Importiert wurden die lesbaren Teile ({count} {noun}); "
+                f"Teile ab der Schadensstelle können fehlen oder unvollständig sein. {advice}"
+            ),
+        )
+    last_line = items[-1].source_line if items else None
+    if not items or (last_line is not None and error_line >= last_line):
+        last = ""
+        if items:
+            items[-1].possibly_incomplete = True
+            last = f"; die letzte Position (OZ {items[-1].oz}) kann unvollständig sein"
+        return ImportIssue(
+            line=error_line,
+            message=(
+                f"Die Datei ist ab Zeile {error_line} beschädigt oder abgeschnitten. "
+                f"Importiert wurden nur die bis dahin lesbaren Teile ({count} {noun}){last}. "
+                f"{advice}"
+            ),
+        )
+    at_error = [
+        item for item in items if item.source_line is not None and item.source_line <= error_line
+    ]
+    if at_error:
+        max(at_error, key=lambda item: item.source_line or 0).possibly_incomplete = True
     return ImportIssue(
-        line=error_line if context.line_references else None,
+        line=error_line,
         message=(
-            f"Die Datei ist {where}beschädigt oder abgeschnitten. Importiert wurden nur die "
-            f"bis dahin lesbaren Teile ({count} {noun}){last}. "
-            "Bitte die GAEB-Datei erneut exportieren."
+            f"Die Datei ist ab Zeile {error_line} beschädigt. Importiert wurden die lesbaren "
+            f"Teile ({count} {noun}); Teile ab dieser Stelle können fehlen oder unvollständig "
+            f"sein. {advice}"
         ),
     )
 

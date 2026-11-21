@@ -45,7 +45,7 @@ UNIT_ALIASES = {
 }
 
 
-@register_rule("R02")
+@register_rule("R02", requires=frozenset({"unit"}))
 def check_unit(document):
     findings = []
     canonical_forms: dict[str, dict[str, list[Item]]] = defaultdict(lambda: defaultdict(list))

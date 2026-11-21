@@ -5,8 +5,9 @@ import time
 from decimal import Decimal
 
 import pytest
-from conftest import NUMMER_001, PROJEKT_004, SAS_501
+from conftest import D84_ANGEBOT, D84_STBA, D86_LV24069, NUMMER_001, PROJEKT_004, SAS_501
 from excel_builders import make_xlsx
+from gaeb90_builders import small_document, small_document_records
 
 from app import service
 from app.config import get_settings
@@ -500,7 +501,7 @@ def test_preview_with_a_valid_header_row_text_still_works(client):
 
 
 NO_FILE_MESSAGE = (
-    "Es wurde keine Datei übermittelt. Bitte eine GAEB-XML- oder Excel-Datei auswählen."
+    "Es wurde keine Datei übermittelt. Bitte eine GAEB-XML-, GAEB-90- oder Excel-Datei auswählen."
 )
 
 
@@ -818,4 +819,141 @@ def test_upload_of_2000_item_synthetic_x83_returns_findings_in_under_5_seconds(c
     assert elapsed < 5, f"{elapsed:.2f} s"
     # The document really exercises the comparison rules.
     assert {"R07", "R08"} & {finding["check_id"] for finding in body["findings"]}
+    # 100 texts repeat 20 times each: R07 reports one finding per text cluster (it used to
+    # report one per pair, about 16,600 findings for this file).
+    duplicates = [finding for finding in body["findings"] if finding["check_id"] == "R07"]
+    assert 0 < len(duplicates) <= 100
+    assert max(len(finding["item_numbers"]) for finding in duplicates) >= 20
     assert body["project"]["import_log"]["unreadable"] == []
+
+
+# ------------------------------------------------------------------ GAEB 90 (D83/D84/D86)
+
+GAEB2000_MESSAGE = (
+    "GAEB 2000 (.p8x) wird nicht unterstützt, da keine Beispieldatei vorliegt. "
+    "Bitte als GAEB DA XML (.x83, .x84, .x86) oder GAEB 90 (.d83, .d84, .d86) exportieren."
+)
+
+
+def test_upload_of_a_real_d86_gives_priced_findings_with_value_shares(client, real_file):
+    response = upload(client, D86_LV24069, real_file(D86_LV24069).read_bytes())
+    assert response.status_code == 200
+    body = AnalysisResult.model_validate(response.json())
+    project = body.project
+    assert (project.source_format, project.exchange_phase) == ("gaeb90", "86")
+    log = project.import_log
+    assert (log.item_count, log.title_count) == (197, 35)
+    assert (log.total_status, log.total_amount) == ("priced", Decimal("536991.65"))
+    assert log.unreadable == []
+    assert body.findings, "the 38 items of title 8 without quantity and unit are reported"
+    checks = {finding.check_id for finding in body.findings}
+    assert {"R01", "R02", "R05"} <= checks
+    # The file is priced, so every finding that references items has a share of the total.
+    referencing = [finding for finding in body.findings if finding.item_ids]
+    assert referencing and all(f.value_share is not None for f in referencing)
+    assert all(Decimal("0") <= f.value_share <= Decimal("100") for f in referencing)
+    assert any(f.value_share > 0 for f in referencing)
+
+
+@pytest.mark.parametrize("name", ["lv.d83", "lv.D84", "LV.D86", "lv.d86"])
+def test_the_gaeb90_extensions_are_accepted_in_any_case(client, name):
+    response = upload(client, name, small_document("84" if "84" in name else "86"))
+    assert response.status_code == 200
+    assert response.json()["project"]["source_format"] == "gaeb90"
+    assert len(response.json()["items"]) == 5
+
+
+def test_a_bid_d84_reports_the_skipped_checks_as_one_german_warning(client):
+    response = upload(client, "angebot.d84", small_document("84"))
+    assert response.status_code == 200
+    body = response.json()
+    warnings = [w["message"] for w in body["project"]["import_log"]["warnings"]]
+    skipped = [w for w in warnings if "nicht ausgeführt" in w]
+    assert skipped == [
+        "Die Prüfungen R05, R06, R07, R08, R09 wurden nicht ausgeführt: die Datei enthält "
+        "keine Positionstexte (Angebotsabgabe D84). Bitte das zugehörige LV (D83 oder D86) "
+        "hochladen."
+    ]
+    assert not {"R05", "R06", "R07", "R08", "R09"} & {f["check_id"] for f in body["findings"]}
+
+
+def test_a_real_price_only_d84_skips_the_checks_for_missing_fields(client, real_file):
+    response = upload(client, D84_STBA, real_file(D84_STBA).read_bytes())
+    assert response.status_code == 200
+    body = response.json()
+    log = body["project"]["import_log"]
+    assert (log["item_count"], log["total_status"]) == (249, "priced")
+    assert log["total_amount"] in ("897305.45", 897305.45)
+    messages = [w["message"] for w in log["warnings"]]
+    assert any(
+        "nicht ausgeführt" in m and "Mengen/Einheiten/Positionstexte" in m for m in messages
+    )
+    assert not {"R01", "R02", "R05"} & {f["check_id"] for f in body["findings"]}
+
+
+def test_a_real_bid_d84_skips_the_text_checks(client, real_file):
+    response = upload(client, D84_ANGEBOT, real_file(D84_ANGEBOT).read_bytes())
+    assert response.status_code == 200
+    body = response.json()
+    assert body["project"]["import_log"]["item_count"] == 274
+    assert not {"R05", "R07", "R08", "R09"} & {f["check_id"] for f in body["findings"]}
+
+
+@pytest.mark.parametrize("name", ["x.P83", "x.p81", "x.p86", "x.P8X", "x.p8x"])
+def test_gaeb_2000_gives_the_german_not_supported_message(client, name):
+    response = upload(client, name, b"irrelevant", "application/octet-stream")
+    assert response.status_code == 422
+    assert response.json()["detail"] == GAEB2000_MESSAGE
+    assert not get_settings().upload_dir.exists() or not list(get_settings().upload_dir.iterdir())
+
+
+def test_the_unsupported_format_message_lists_the_gaeb90_extensions(client):
+    response = upload(client, "lv.docx", b"x", "application/octet-stream")
+    assert response.status_code == 422
+    assert ".d83, .d84, .d86" in response.json()["detail"]
+
+
+def test_a_damaged_d86_gives_200_with_an_unreadable_entry_and_partial_results(client):
+    lines = small_document("86").decode("cp850").split("\r\n")[:-1]
+    lines[20] = lines[20][:50]
+    data = ("\r\n".join(lines) + "\r\n").encode("cp850")
+    response = upload(client, "beschaedigt.d86", data)
+    assert response.status_code == 200
+    body = response.json()
+    unreadable = body["project"]["import_log"]["unreadable"]
+    assert [entry["line"] for entry in unreadable] == [21]
+    assert "beschädigt" in unreadable[0]["message"]
+    assert len(body["items"]) == 5
+
+
+def test_a_d86_with_xml_content_gives_german_422_and_stores_nothing(client, defects_bytes):
+    response = upload(client, "falsch.D86", defects_bytes)
+    assert response.status_code == 422
+    assert "GAEB-90-Datei" in response.json()["detail"]
+    assert "Bitte als .x83/.x84/.x86 hochladen." in response.json()["detail"]
+    assert not get_settings().upload_dir.exists() or not list(get_settings().upload_dir.iterdir())
+
+
+def test_an_empty_d83_gives_german_422(client):
+    response = upload(client, "leer.d83", b"")
+    assert response.status_code == 422
+    assert "ist leer" in response.json()["detail"]
+
+
+def test_an_xml_file_with_a_gaeb90_content_is_not_mistaken_for_one(client):
+    # The extension decides: a D86 payload under .x83 is a damaged XML file, not GAEB 90.
+    response = upload(client, "falsch.x83", small_document("86"))
+    assert response.status_code == 422
+    assert "XML" in response.json()["detail"]
+
+
+def test_gaeb90_logs_contain_only_counts(client, caplog, real_file):
+    import logging
+
+    with caplog.at_level(logging.INFO):
+        response = upload(client, D86_LV24069, real_file(D86_LV24069).read_bytes())
+    assert response.status_code == 200
+    text = " ".join(record.getMessage() for record in caplog.records)
+    assert "format=gaeb90" in text and "items=197" in text
+    for item in response.json()["items"][:20]:
+        assert item["short_text"] not in text

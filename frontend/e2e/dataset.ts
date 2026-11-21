@@ -7,6 +7,7 @@ export const e2eDataDir = path.join(repoRoot, "cache", "e2e");
 export const BACKEND_URL = "http://127.0.0.1:8100";
 
 export const PROJEKT_004 = "GAEB-[PROJEKT_004].X83";
+export const LV24069_D86 = "[ORT_024] LV24069.D86";
 
 export const SKIP_REASON =
   'Datensatz "Challenge A Dataset" nicht gefunden – E2E mit Originaldaten übersprungen';

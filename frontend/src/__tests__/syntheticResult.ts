@@ -213,3 +213,24 @@ export const syntheticExcelResult: AnalysisResult = {
     excel_mapping: syntheticExcelPreview.mapping,
   },
 };
+
+/**
+ * SYNTHETIC: `count` generated findings for the pagination tests (not real BoQ data). They refer
+ * to items of `syntheticResult`; severities cycle high, medium, low, so a third of them is high.
+ */
+export function syntheticManyFindings(count: number): Finding[] {
+  const itemIds = syntheticResult.items.map((entry) => entry.id);
+  const severities = ["high", "medium", "low"] as const;
+  return Array.from({ length: count }, (_, index) => {
+    const number = String(index + 1).padStart(4, "0");
+    const itemId = itemIds[index % itemIds.length];
+    return finding({
+      id: `m${number}`,
+      check_id: "R07",
+      severity: severities[index % severities.length],
+      item_ids: [itemId],
+      quote: `Synthetischer Befund ${number}`,
+      reasoning: `Synthetische Begruendung ${number}`,
+    });
+  });
+}

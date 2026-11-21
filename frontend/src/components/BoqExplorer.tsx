@@ -211,6 +211,14 @@ export function BoqExplorer({ nodes, items, focusItemId, focusQuote }: Props) {
                           quote={isFocused ? focusQuote : ""}
                         />
                       </strong>
+                      {item.possibly_incomplete && (
+                        <span
+                          className="incomplete-badge"
+                          title="Die Datei ist beschädigt oder abgeschnitten; diese Position kann unvollständig sein."
+                        >
+                          möglicherweise unvollständig
+                        </span>
+                      )}
                       {item.long_text && (
                         <details open={quoteInLongText || undefined}>
                           <summary>Langtext</summary>

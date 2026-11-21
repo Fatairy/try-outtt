@@ -1,6 +1,16 @@
 # Challenge A: BoQ analysis assistant
 
-Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GAEB DA XML format, checks them with a formal rule set (R01-R10) and lists the findings in the browser. User interface and messages are German. Milestone 1 covers: upload (X81/X83/X84/X86) -> common data model -> rules R01-R04 -> findings list with filters and jump to the quoted text. Milestone 2 completes the rules R05-R10 and adds the evaluation against approved labels. Milestone 3 adds the Excel import (.xlsx/.xlsm) with automatic column detection and manual correction of the mapping.
+Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GAEB DA XML, GAEB 90 or Excel format, checks them with a formal rule set (R01-R10) and lists the findings in the browser. User interface and messages are German. Milestone 1 covers: upload (X81/X83/X84/X86) -> common data model -> rules R01-R04 -> findings list with filters and jump to the quoted text. Milestone 2 completes the rules R05-R10 and adds the evaluation against approved labels. Milestone 3 adds the Excel import (.xlsx/.xlsm) with automatic column detection and manual correction of the mapping. The GAEB 90 import (F1.4: .d83/.d84/.d86) and a paginated findings list follow in the hardening package.
+
+## Unterstützte Uploads
+
+| Endung (jede Schreibweise) | Format | Hinweis |
+| --- | --- | --- |
+| `.x81`, `.x83`, `.x84`, `.x86`, `.xml` | GAEB DA XML | Namespace-unabhängig; beschädigte Dateien werden teilweise importiert |
+| `.d83`, `.d84`, `.d86` | GAEB 90 (feste Satzlänge, 80 Zeichen) | siehe „GAEB-90-Import“ |
+| `.xlsx`, `.xlsm` | Excel | mit Spaltenzuordnung, siehe „Excel-Import“ |
+
+**Nicht unterstützt:** GAEB 2000 (`.p81` bis `.p86`, `.p8x`): Im Datensatz gibt es keine Beispieldatei, der Upload wird mit einer deutschen Meldung abgelehnt (bitte als GAEB DA XML oder GAEB 90 exportieren). Ebenso `.xls` und CSV.
 
 ## Quick start
 
@@ -33,21 +43,21 @@ uv run python scripts/make_excel_sample.py   # same as make excel-sample
 
 `python -m pytest` and `python -m uvicorn` are used on purpose: some Windows policies block the generated `pytest.exe` and `uvicorn.exe` launchers.
 
-Open http://127.0.0.1:5173, choose a GAEB XML or Excel file and press "Importieren und prüfen" (Excel: check the column mapping first, see "Excel-Import"). A project and its upload can be deleted again in the UI.
+Open http://127.0.0.1:5173, choose a GAEB XML, GAEB 90 or Excel file and press "Importieren und prüfen" (Excel: check the column mapping first, see "Excel-Import"). A project and its upload can be deleted again in the UI.
 
 ## Data and privacy
 
 - Input data: `Dataset/Challenge A Dataset/` (the 44 original files; also accepted at `Challenge A Dataset/`). Originals are never modified and are ignored by Git. The real-file tests read from there and are skipped with a clear reason if the folder is missing.
 - Application data lives in `cache/` (SQLite database and stored uploads). Override with `BOQ_DATA_DIR` in `.env`. `cache/`, `uploads/`, `.env` and `*.sqlite3` are ignored by Git.
 - Nothing leaves the machine: no language model is used in this milestone. BoQ content is never written to logs (only IDs, counts and durations); the same holds for the comments on findings.
-- Damaged or truncated GAEB XML files are imported partially: everything before the damage stays visible, the import log names the damage under "Nicht lesbare Stellen" and the badge reads "Import unvollständig". A file without any readable item, or a file that is not GAEB, is rejected with a German message.
+- Damaged or truncated GAEB XML and GAEB 90 files are imported partially: everything readable stays visible, the import log names the damage under "Nicht lesbare Stellen" and the badge reads "Import unvollständig". Truncation is only claimed when the damage is at the end of the file; damage in the middle is reported as such. Positions that the damage may have cut off are marked "möglicherweise unvollständig" and their findings carry a note. A file without any readable item, or a file that is not GAEB, is rejected with a German message.
 - Upload limit: 25 MB (`BOQ_MAX_UPLOAD_BYTES`).
 
 ## API (backend, port 8000)
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /api/projects` (multipart field `file`, optional field `mapping` = JSON column mapping, Excel only) | Import and check a GAEB XML or Excel file; returns the analysis result |
+| `POST /api/projects` (multipart field `file`, optional field `mapping` = JSON column mapping, Excel only) | Import and check a GAEB XML, GAEB 90 (.d83/.d84/.d86) or Excel file; returns the analysis result |
 | `POST /api/excel/preview` (multipart field `file`, optional `sheet`, `header_row`) | Sheets, detected header row, columns with samples and proposed mapping of an Excel file; stores nothing |
 | `GET /api/projects/{id}` | Stored analysis result, 404 if unknown |
 | `PUT /api/projects/{id}/findings/{finding_id}/review` (JSON `{"status": "open"\|"confirmed"\|"rejected", "comment": "…"}`, comment up to 2,000 characters) | Confirm, reject or comment on a finding; stored per project and returned as `reviews` by `GET /api/projects/{id}` |
@@ -56,9 +66,19 @@ Open http://127.0.0.1:5173, choose a GAEB XML or Excel file and press "Importier
 
 Faulty files return 422 with a German message (413 if too large); a rule that fails is reported as an import warning and the other results stay visible. A damaged GAEB XML file with readable items returns 200 with the readable part and an entry under unreadable passages.
 
+## GAEB-90-Import
+
+`.d83` (LV), `.d84` (Angebot) und `.d86` (Auftrag) sind die älteren GAEB-Dateien mit festen 80-Zeichen-Sätzen. Der Leser (`backend/app/importers/gaeb90.py`) bildet sie auf dasselbe Datenmodell ab wie GAEB XML: Titel und Untertitel aus der Ordnungszahl-Maske des Kopfsatzes (Los nur aus dem Satz 10, den keine Datei des Datensatzes enthält), Ordnungszahl, Kurztext, Langtext, Menge, Einheit, EP (mit Zehntel-Cent), GP, Bedarfs- und Wahlpositionen, Titelsummen, Vorbemerkungen (Vertragstexte T1 als Vorbemerkung zum LV, Notizen am Titel) und Gesamtsumme. Zeichensatz cp850 oder cp1252 (automatisch gewählt), Satzaufbau und Entscheidungen: [ADR 0008](docs/claude/adr/0008-gaeb90-import.md).
+
+- **Beschädigte Dateien:** Zeilen mit falscher Länge oder unlesbarer Satznummer werden übersprungen und mit der Zeilennummer gemeldet; eine Datei ohne Abschlusssatz (99) gilt als abgeschnitten (die letzte Position wird genannt und markiert). Die lesbaren Teile bleiben sichtbar. Eine Datei ohne Kopfsatz 00 oder mit XML-Inhalt wird mit einer deutschen Meldung abgelehnt.
+- **Angebotsdateien (D84):** In der Phase 84 sind Kurztext und Langtext nicht enthalten, die Datei `StBALV23040.D84` besteht nur aus Preissätzen (ohne Menge und Einheit). Die Prüfungen, die diese Felder brauchen (R01, R02, R05 bis R10 je nach Feld), werden dann nicht ausgeführt, und das Importprotokoll sagt das einmal auf Deutsch („Die Prüfungen … wurden nicht ausgeführt“). Bitte das zugehörige LV (D83 oder D86) hochladen. Eine D84 wird nicht mit der D86 zusammengeführt. Für X84 (XML) gilt diese Logik noch nicht.
+- **Preise:** Die D84- und D86-Dateien sind die ersten bepreisten Daten; EP und GP sind Quellwerte, keine Fehlerlabels. Ein fehlender Preis bleibt unbekannt, nie 0. R09, R10 und der Wertanteil der Befunde arbeiten auf diesen Dateien.
+
 ## Befunde bewerten
 
-Jede Karte in den Prüfungsergebnissen hat die Schaltflächen **Bestätigen**, **Ablehnen** und **Zurücksetzen** sowie ein Feld **Kommentar** (bis 2.000 Zeichen) mit **Kommentar speichern**. Status und Kommentar werden je Projekt in SQLite gespeichert und bleiben nach einem Neustart erhalten. Abgelehnte Befunde bleiben in der Liste, sind aber deutlich markiert (Abzeichen „Abgelehnt“, abgeblendet, Begründung durchgestrichen). Der Filter **Bewertung** blendet sie aus („Ohne abgelehnte“) oder zeigt nur offene, bestätigte oder abgelehnte Befunde. Abgelehnte Befunde werden in einem späteren Schritt (Risikobericht, Milestone 5) aus dem Bericht ausgenommen; ein Bericht existiert noch nicht. Ein erneuter Import derselben Datei legt ein neues Projekt an, dort sind alle Befunde wieder offen.
+Jede Karte in den Prüfungsergebnissen hat die Schaltflächen **Bestätigen**, **Ablehnen** und **Zurücksetzen** sowie ein Feld **Kommentar** (bis 2.000 Zeichen) mit **Kommentar speichern**. Status und Kommentar werden je Projekt in SQLite gespeichert und bleiben nach einem Neustart erhalten. Abgelehnte Befunde bleiben in der Liste, sind aber deutlich markiert (Abzeichen „Abgelehnt“, abgeblendet, Begründung durchgestrichen). Der Filter **Bewertung** blendet sie aus („Ohne abgelehnte“) oder zeigt nur offene, bestätigte oder abgelehnte Befunde. Abgelehnte Befunde werden in einem späteren Schritt (Risikobericht, Milestone 5) aus dem Bericht ausgenommen; ein Bericht existiert noch nicht. Ein erneuter Import derselben Datei legt ein neues Projekt an, dort sind alle Befunde wieder offen. Das Kommentarfeld meldet unter der Karte, dass Bestätigen und Ablehnen den Kommentar mit speichern; Zurücksetzen verwirft auch einen noch nicht gespeicherten Entwurf.
+
+**Lange Befundlisten.** Die Liste zeigt 50 Befunde pro Seite (Navigation „Zurück“ / „Weiter“, „Seite x von y“). Jede Änderung eines Filters springt auf Seite 1; Filter und der Sprung zur Textstelle funktionieren seitenübergreifend.
 
 ## Regeln R01–R10
 
@@ -70,7 +90,7 @@ R05 bis R10 (Milestone 2), jede Regel eine eigene Funktion in `backend/app/rules
 | --- | --- | --- |
 | R05 Langtext | Langtext fehlt (mittel) oder ist auffällig kurz (niedrig). Stundenlohn- und „wie vor“-Positionen sind nicht ausgenommen. | `R05_MIN_LONG_TEXT_CHARS = 25` Zeichen (r05.py) |
 | R06 Einheit zur Leistung | Die Einheit passt nicht zur Leistung, z. B. Betonstahl in m³/m² oder Ortbeton in m². | Schlagwortliste in `backend/app/rules/config/r06_unit_fit.json` |
-| R07 Dublette | Nahezu gleicher Text mit anderer Einheit (mittel) oder anderer Menge (niedrig), im ganzen LV. | `DUPLICATE_RATIO = 0.95` (similarity.py) |
+| R07 Dublette | Nahezu gleicher Text mit anderer Einheit (mittel) oder anderer Menge (niedrig), im ganzen LV. Ein Befund je Gruppe (Cluster) nahezu gleicher Positionen, nicht je Paar; die Begründung nennt bis zu 10 Ordnungszahlen. | `DUPLICATE_RATIO = 0.95` (similarity.py) |
 | R08 Mengenausreißer | Menge weicht um Faktor 10 oder mehr vom Median ähnlicher Positionen ab. | `R08_FACTOR = 10`, `R08_MIN_COMPARISON = 2` (r08.py) |
 | R09 Einheitspreis | EP null oder negativ (hoch) oder Ausreißer um Faktor 10 gegen ähnliche Positionen (mittel). Ohne EP (unbepreiste X83) gibt es keinen Befund: ein fehlender Preis ist unbekannt, nicht null. | `R09_FACTOR = 10`, `R09_MIN_COMPARISON = 2` (r09.py) |
 | R10 Pauschale | Pauschalposition (`LumpSumItem` = Yes oder Menge 1 in psch/pauschal) mit mindestens 5 % Wertanteil am LV-Gesamtbetrag; Kategorie Risiko, ab 20 % hoch. Nur bei vollständig bepreistem LV. | `R10_SHARE_THRESHOLD_PERCENT = 5`, `R10_HIGH_SHARE_PERCENT = 20` (r10.py) |
@@ -116,7 +136,7 @@ Unterstützt werden `.xlsx` und `.xlsm` (maximal 25 MB). `.xls` und CSV werden m
 
 ## Auswertung (`make evaluate`)
 
-`make evaluate` (oder `uv run python scripts/evaluate.py`) wertet die Regelbefunde gegen `data/ground_truth.json` aus. Gewertet werden nur freigegebene Labels (`review_status = approved`, Ergebnis `issue_present` oder `issue_absent`) der geprüften Teilmenge `data/evaluation/subset_manifest.json`. Unsichere, nicht anwendbare und offene Labels werden gezählt, aber nicht gewertet; nicht geprüfte Positionen gelten nicht als fehlerfrei. Die Quellen werden über ihren SHA-256 geprüft. Die GAEB-90-Dateien (D86) sind noch nicht einlesbar und liegen außerhalb der messbaren Abdeckung.
+`make evaluate` (oder `uv run python scripts/evaluate.py`) wertet die Regelbefunde gegen `data/ground_truth.json` aus. Gewertet werden nur freigegebene Labels (`review_status = approved`, Ergebnis `issue_present` oder `issue_absent`) der geprüften Teilmenge `data/evaluation/subset_manifest.json`. Unsichere, nicht anwendbare und offene Labels werden gezählt, aber nicht gewertet; nicht geprüfte Positionen gelten nicht als fehlerfrei. Die Quellen werden über ihren SHA-256 geprüft. Die GAEB-90-Quelle (D86) wird mit dem GAEB-90-Leser eingelesen; ihre 41 ausgewählten Positionen zählen als lesbare Abdeckung (Zuordnung über die Satznummer des Satzes 21).
 
 **Stand: Genauigkeit nicht gemessen.** Es gibt 91 ausgewählte Positionen und 0 freigegebene Labels (kein Prüfer benannt). Erst wenn ein Fachprüfer Labels freigibt und `evaluation_ready` gesetzt ist, gibt das Skript Gefunden, Verpasst und Fälschlich gemeldet aus, und zwar nur innerhalb der geprüften Abdeckung. Recall ohne Positive und Precision ohne bewertete Befunde sind nicht definiert und werden nie als 100 % angezeigt.
 
