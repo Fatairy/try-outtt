@@ -20,11 +20,12 @@ def make_finding(
     action: Action = Action.BIDDER_QUESTION,
 ) -> Finding:
     items = items or []
-    identity = "|".join([check_id, *item_numbers, quote, reasoning])
+    identity = "|".join([check_id, *item_numbers, quote, reasoning, *[item.id for item in items]])
     finding_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
     total = document.import_log.total_amount
     value_share = None
-    if total is not None and total > 0 and items:
+    # A share of a partial or unknown total would be misleading, so it is only set when priced.
+    if document.import_log.total_status == "priced" and total is not None and total > 0 and items:
         item_total = sum(
             (item.total_price for item in items if item.total_price is not None),
             Decimal("0"),

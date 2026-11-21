@@ -28,6 +28,21 @@ function buildTree(nodes: BoQNode[]): TreeEntry[] {
 
 const kindLabels = { lot: "Los", title: "Titel", subtitle: "Untertitel" } as const;
 
+/** Bedarfsposition shows whether its Gesamtbetrag (GB) counts towards the LV total. */
+function typeLabel(item: Item): string {
+  if (item.item_type === "contingency") {
+    return `${itemTypeLabels.contingency} · ${item.in_total ? "mit GB" : "ohne GB"}`;
+  }
+  return itemTypeLabels[item.item_type];
+}
+
+function typeHint(item: Item): string | undefined {
+  if (item.item_type !== "contingency") return undefined;
+  return item.in_total
+    ? "Gesamtbetrag (GB) ist in der LV-Summe enthalten"
+    : "Gesamtbetrag (GB) ist nicht in der LV-Summe enthalten";
+}
+
 function TreeNodes({
   entries,
   selected,
@@ -154,38 +169,53 @@ export function BoqExplorer({ nodes, items, focusItemId, focusQuote }: Props) {
               </tr>
             </thead>
             <tbody>
-              {filteredItems.map((item) => (
-                <tr
-                  id={`position-${item.id}`}
-                  key={item.id}
-                  className={focusItemId === item.id ? "focused-row" : undefined}
-                  tabIndex={focusItemId === item.id ? 0 : undefined}
-                >
-                  <td className="oz-cell">{item.oz}</td>
-                  <td className="description-cell">
-                    <strong>
-                      <HighlightedText text={item.short_text || "—"} quote={focusQuote} />
-                    </strong>
-                    {item.long_text && (
-                      <details>
-                        <summary>Langtext</summary>
-                        <p>
-                          <HighlightedText text={item.long_text} quote={focusQuote} />
-                        </p>
-                      </details>
-                    )}
-                  </td>
-                  <td className="number-cell">{formatDecimal(item.quantity)}</td>
-                  <td>{item.unit || "—"}</td>
-                  <td className="number-cell">{formatCurrency(item.unit_price)}</td>
-                  <td className="number-cell">{formatCurrency(item.total_price)}</td>
-                  <td>
-                    <span className={`type-badge ${item.item_type}`}>
-                      {itemTypeLabels[item.item_type]}
-                    </span>
-                  </td>
-                </tr>
-              ))}
+              {filteredItems.map((item) => {
+                const isFocused = focusItemId === item.id;
+                // A quote that only occurs in the Langtext needs the details element open.
+                const quoteInLongText =
+                  isFocused &&
+                  focusQuote !== "" &&
+                  !item.short_text.includes(focusQuote) &&
+                  item.long_text.includes(focusQuote);
+                return (
+                  <tr
+                    id={`position-${item.id}`}
+                    key={item.id}
+                    className={isFocused ? "focused-row" : undefined}
+                    tabIndex={isFocused ? 0 : undefined}
+                  >
+                    <td className="oz-cell">{item.oz}</td>
+                    <td className="description-cell">
+                      <strong>
+                        <HighlightedText
+                          text={item.short_text || "—"}
+                          quote={isFocused ? focusQuote : ""}
+                        />
+                      </strong>
+                      {item.long_text && (
+                        <details open={quoteInLongText || undefined}>
+                          <summary>Langtext</summary>
+                          <p>
+                            <HighlightedText
+                              text={item.long_text}
+                              quote={isFocused ? focusQuote : ""}
+                            />
+                          </p>
+                        </details>
+                      )}
+                    </td>
+                    <td className="number-cell">{formatDecimal(item.quantity)}</td>
+                    <td>{item.unit || "—"}</td>
+                    <td className="number-cell">{formatCurrency(item.unit_price)}</td>
+                    <td className="number-cell">{formatCurrency(item.total_price)}</td>
+                    <td>
+                      <span className={`type-badge ${item.item_type}`} title={typeHint(item)}>
+                        {typeLabel(item)}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {filteredItems.length === 0 && (

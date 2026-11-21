@@ -10,6 +10,7 @@ export interface BoQNode {
   name: string;
   preliminary_remarks: string[];
   total_price: Decimal | null;
+  source_id: string | null;
   source_line: number | null;
 }
 
@@ -24,6 +25,8 @@ export interface Item {
   unit_price: Decimal | null;
   total_price: Decimal | null;
   item_type: ItemType;
+  in_total: boolean;
+  source_id: string | null;
   source_line: number | null;
 }
 
@@ -54,6 +57,7 @@ export interface ImportLog {
   total_amount: Decimal | null;
   total_status: "priced" | "unpriced" | "partial";
   unreadable: ImportIssue[];
+  warnings: ImportIssue[];
 }
 
 export interface Project {
@@ -63,6 +67,7 @@ export interface Project {
   source_sha256: string;
   created_at: string;
   import_log: ImportLog;
+  preliminary_remarks: string[];
 }
 
 export interface AnalysisResult {

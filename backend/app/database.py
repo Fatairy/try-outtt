@@ -1,4 +1,6 @@
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from .schemas import AnalysisResult, BoQNode, Finding, Item, Project
@@ -49,11 +51,17 @@ class Store:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Commit on success, roll back on error and always close (releases the file on Windows)."""
         connection = sqlite3.connect(self.database_path)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        return connection
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         with self._connect() as connection:
@@ -144,12 +152,13 @@ class Store:
             findings=[Finding.model_validate_json(row["data_json"]) for row in finding_rows],
         )
 
-    def delete(self, project_id: str) -> Path | None:
+    def delete(self, project_id: str) -> tuple[bool, Path | None]:
+        """Delete a project. Returns (found, stored upload path or None)."""
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT upload_path FROM project WHERE id = ?", (project_id,)
             ).fetchone()
             if row is None:
-                return None
+                return False, None
             connection.execute("DELETE FROM project WHERE id = ?", (project_id,))
-        return Path(row["upload_path"]) if row["upload_path"] else None
+        return True, Path(row["upload_path"]) if row["upload_path"] else None

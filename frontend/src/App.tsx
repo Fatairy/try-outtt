@@ -4,6 +4,7 @@ import { BoqExplorer } from "./components/BoqExplorer";
 import { FindingsPanel } from "./components/FindingsPanel";
 import { ImportLogPanel } from "./components/ImportLogPanel";
 import { UploadPanel } from "./components/UploadPanel";
+import { formatExchangePhase } from "./format";
 import type { AnalysisResult } from "./types";
 
 export default function App() {
@@ -111,14 +112,17 @@ export default function App() {
               <div>
                 <span className="step-label">Aktuelles LV</span>
                 <strong>{result.project.filename}</strong>
-                <span>{result.project.exchange_phase ?? "GAEB DA XML"}</span>
+                <span>{formatExchangePhase(result.project.exchange_phase)}</span>
               </div>
               <button className="danger-button" type="button" disabled={deleting} onClick={handleDelete}>
                 {deleting ? "Wird gelöscht …" : "Projekt und Upload löschen"}
               </button>
             </div>
 
-            <ImportLogPanel log={result.project.import_log} />
+            <ImportLogPanel
+              log={result.project.import_log}
+              remarks={result.project.preliminary_remarks}
+            />
 
             <nav className="view-tabs" aria-label="Analyseansicht">
               <button
@@ -140,7 +144,12 @@ export default function App() {
             </nav>
 
             {activeView === "findings" ? (
-              <FindingsPanel findings={result.findings} onJump={jumpToItem} />
+              <FindingsPanel
+                findings={result.findings}
+                nodes={result.nodes}
+                items={result.items}
+                onJump={jumpToItem}
+              />
             ) : (
               <BoqExplorer
                 key={focusRevision}

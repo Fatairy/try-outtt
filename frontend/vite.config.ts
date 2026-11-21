@@ -11,6 +11,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Globals make Testing Library clean up the DOM after each test automatically.
+    globals: true,
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
     css: true,

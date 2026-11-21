@@ -22,6 +22,10 @@ dev = [
 pythonpath = ["backend"]
 testpaths = ["backend/tests"]
 addopts = "-q"
+filterwarnings = [
+  # Starlette's TestClient still works with httpx; the deprecation notice is only noise here.
+  "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
 
 [tool.ruff]
 line-length = 100

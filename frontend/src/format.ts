@@ -28,6 +28,12 @@ export const severityLabels = {
 
 export const itemTypeLabels = {
   normal: "Normal",
-  contingency: "Bedarf",
-  alternative: "Wahl",
+  contingency: "Bedarfsposition",
+  alternative: "Wahlposition",
 } as const;
+
+/** "83" -> "X83"; anything that is not a plain phase number is shown unchanged. */
+export function formatExchangePhase(phase: string | null): string {
+  if (!phase) return "GAEB DA XML";
+  return /^\d+$/.test(phase) ? `GAEB DA XML · X${phase}` : `GAEB DA XML · ${phase}`;
+}

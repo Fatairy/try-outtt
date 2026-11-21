@@ -45,6 +45,7 @@ class BoQNode(BaseModel):
     name: str = ""
     preliminary_remarks: list[str] = Field(default_factory=list)
     total_price: Decimal | None = None
+    source_id: str | None = None
     source_line: int | None = None
     source_quote: str = ""
 
@@ -60,6 +61,8 @@ class Item(BaseModel):
     unit_price: Decimal | None = None
     total_price: Decimal | None = None
     item_type: ItemType = ItemType.NORMAL
+    in_total: bool = True
+    source_id: str | None = None
     source_line: int | None = None
     source_quote: str = ""
     quantity_text: str | None = None
@@ -95,6 +98,7 @@ class ImportLog(BaseModel):
     total_amount: Decimal | None = None
     total_status: Literal["priced", "unpriced", "partial"] = "unpriced"
     unreadable: list[ImportIssue] = Field(default_factory=list)
+    warnings: list[ImportIssue] = Field(default_factory=list)
 
 
 class Project(BaseModel):
@@ -104,6 +108,7 @@ class Project(BaseModel):
     source_sha256: str
     created_at: datetime
     import_log: ImportLog
+    preliminary_remarks: list[str] = Field(default_factory=list)
 
 
 class BoQDocument(BaseModel):
@@ -111,6 +116,7 @@ class BoQDocument(BaseModel):
     items: list[Item]
     import_log: ImportLog
     exchange_phase: str | None = None
+    preliminary_remarks: list[str] = Field(default_factory=list)
 
 
 class AnalysisResult(BaseModel):

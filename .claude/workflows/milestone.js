@@ -3,10 +3,10 @@ export const meta = {
   description: 'Plan, build, test, review, then commit and push one milestone of the BoQ assistant',
   whenToUse: 'Run one CLAUDE.md work-order step at a time. args: {milestone: 1-7, approved?: bool, feedback?: string, branch?: string}',
   phases: [
-    { title: 'Plan', detail: 'planner (opus, medium) reads the docs, the .pages source and the code', model: 'opus' },
-    { title: 'Build', detail: 'developer (sonnet, xhigh first pass, high on fixes)', model: 'sonnet' },
-    { title: 'Verify', detail: 'tester (sonnet, medium) and reviewer (opus, medium) run in parallel' },
-    { title: 'Release', detail: 'commit and push (haiku, low)', model: 'haiku' },
+    { title: 'Plan', detail: 'planner (opus, medium): superpowers writing-plans + brainstorming; reads docs, Challenge_A_Requirements_Condensed_EN.md, DatasetReadme.md and the code', model: 'opus' },
+    { title: 'Build', detail: 'developer (sonnet, xhigh first pass, high on fixes): superpowers TDD + executing-plans; fixes use receiving-code-review + systematic-debugging', model: 'sonnet' },
+    { title: 'Verify', detail: 'tester (sonnet, medium; verification-before-completion) and reviewer (opus, medium; requesting-code-review) run in parallel' },
+    { title: 'Release', detail: 'commit and push (haiku, low): finishing-a-development-branch', model: 'haiku' },
   ],
 }
 
@@ -26,6 +26,49 @@ if (!MILESTONES[N]) throw new Error('args.milestone must be 1-7')
 const GOAL = MILESTONES[N]
 const BRANCH = args?.branch || 'main'
 const MAX_FIX_ROUNDS = 3
+
+// ---------- Source requirements (replaces the .pages package) ----------
+const REQ_DOC = 'Challenge_A_Requirements_Condensed_EN.md'
+const REQUIREMENTS = `SOURCE REQUIREMENTS: ${REQ_DOC} (repo root) is the original challenge text in Markdown. Navigate it by heading; read only the sections this milestone needs:
+- "Scope and approach": operating modes (unpriced X83 vs priced X84) and the seven implementation decisions (rules first, LLM for text, evidence per finding, GAEB XML -> Excel -> PDF, end-to-end first, actionable output).
+- "Functional requirements": tables F1.1-F5.4 with Must/Should/Could rank. NOTE: its headings "Milestone 1..5" group REQUIREMENTS; they are NOT the work-order milestones of this workflow (those are CLAUDE.md "Order of work" 1-7). Map by F-ID, never by heading number.
+- "Check catalogue": R01-R10, L01-L06, N01-N08 definitions, and "Structure of a finding".
+- "Architecture and technology": six-step pipeline, building blocks, data model (six tables), LLM usage, and "GAEB" (namespace-independent; BoQCtgy, Item, Qty, QU, UP, IT must be verified against sample files).
+- "Non-functional requirements": runtime, repeatability, traceability, robustness, German UI/number format, data protection, one-command start-up, tests.
+- "Test data and acceptance" and the embedded "Text for CLAUDE.md": HISTORICAL. The repo CLAUDE.md supersedes them (no 25 planted errors, no synthetic primary ground truth; real-data reviewed subset; accuracy "not measured" without approved labels).
+- "To clarify before the start": open construction/scope questions -> surface relevant unresolved ones in open_questions.
+Precedence on conflict: CLAUDE.md > docs/requirements.md > ${REQ_DOC}.`
+
+// ---------- Dataset (described by DatasetReadme.md) ----------
+const DATA_DIR = 'Dataset/Challenge A Dataset'
+const DATASET = `DATASET FACTS (source: DatasetReadme.md at the repo root; read it before any data work):
+- The original 44 files live flat in "${DATA_DIR}/" (NOT "Challenge A Dataset/" at the root as older docs say). Never modify them; never commit them (Dataset/ is git-ignored).
+- 4 XML BoQs (X83, unpriced, 753 Item nodes total; extension case varies: .X83 and .x83):
+  GAEB-[PROJEKT_004].X83 (50 items, first import/demo), 8209.003_Leistungsverzeichnis_leer.X83 (159),
+  [NUMMER_001]_leer.X83 (248), 501-24-01_GAEB-XML_sas.x83 (296, uses a DIFFERENT namespace -> namespace-independent parsing is mandatory).
+- X83 files contain no unit prices: absent price = unknown, never zero.
+- Also 1 D83, 2 D84, 2 D86 (fixed-width GAEB 90), 34 PDFs, 1 DOCX. No Excel sample, no verified defect answer key.
+- data/ (ground_truth.json, evaluation subset) may not exist in this checkout; if missing, report "no labels available, accuracy not measured".`
+
+// ---------- Environment ----------
+const ENV = `ENVIRONMENT: Windows 11, shells available: PowerShell and Git Bash. GNU make is NOT installed.
+Python via \`uv\` (uv sync / uv run), Node 24 + npm. CLAUDE.md requires \`make dev\`: provide a Makefile AND a cross-platform equivalent
+that works without make (e.g. \`uv run python scripts/dev.py\` starting backend + frontend); document both in README.md.`
+
+// ---------- Superpowers skills, one set per stage ----------
+// .agents/skills/superpowers is a local junction to the installed superpowers plugin (git-ignored).
+const SP = '.agents/skills/superpowers'
+const SKILLS = {
+  plan:    ['writing-plans/SKILL.md', 'brainstorming/SKILL.md'],
+  build:   ['test-driven-development/SKILL.md', 'test-driven-development/writing-good-tests.md', 'executing-plans/SKILL.md', 'verification-before-completion/SKILL.md'],
+  fix:     ['receiving-code-review/SKILL.md', 'systematic-debugging/SKILL.md', 'test-driven-development/SKILL.md', 'verification-before-completion/SKILL.md'],
+  test:    ['verification-before-completion/SKILL.md', 'systematic-debugging/SKILL.md'],
+  review:  ['requesting-code-review/SKILL.md', 'requesting-code-review/code-reviewer.md'],
+  release: ['finishing-a-development-branch/SKILL.md', 'verification-before-completion/SKILL.md'],
+}
+const skills = stage => `SUPERPOWERS SKILLS (binding process for this stage): first Read these files and follow them:
+${SKILLS[stage].map(f => `- ${SP}/${f}`).join('\n')}
+You run unattended inside a workflow: where a skill says to ask "your human partner", wait for input, write files to docs/, or offer options, do NOT block. Make the conservative choice, return results in the required JSON schema, and record the choice in your notes/output.`
 
 // ---------- Models (role -> model/effort) ----------
 const M = {
@@ -123,11 +166,20 @@ phase('Plan')
 let plan = await agent(
   `You are the PLANNER for milestone ${N} of the BoQ assistant: ${GOAL}
 
+${skills('plan')}
+Use writing-plans for granularity (small TDD-sized tasks, exact paths, exact commands, test-first order) and brainstorming only for scoping/YAGNI; return the plan in the JSON schema (no markdown plan file). Unresolved design or construction questions go into open_questions.
+
+${REQUIREMENTS}
+
+${DATASET}
+
+${ENV}
+
 Read only what this milestone needs:
-- docs/requirements.md (relevant F-IDs), docs/check_catalouge.md (relevant checks), docs/data_inventory.md, docs/ground_truth_plan.md
-- Challenge_A_Requirements_EN_AR.pages (a zip package; inspect with unzip -l / textutil / strings) ONLY to resolve ambiguity in requirements.md for this milestone
+- docs/requirements.md (relevant F-IDs), docs/check_catalouge.md (relevant checks), docs/data_inventory.md, docs/ground_truth_plan.md, DatasetReadme.md
+- ${REQ_DOC}: the sections listed above that are relevant to this milestone, to resolve ambiguity in docs/requirements.md
 - The existing code under backend/, frontend/, Makefile, pyproject.toml (it is partly implemented: inventory what exists, plan only the delta)
-- For GAEB/data work: verify element names against the actual files in "Challenge A Dataset/" (e.g. GAEB-[PROJEKT_004].X83); quote the verified names in task details so the developer need not re-derive them.
+- For GAEB/data work: verify element names against the actual files in "${DATA_DIR}/" (GAEB-[PROJEKT_004].X83 and the other-namespace 501-24-01_GAEB-XML_sas.x83); quote the verified names in task details so the developer need not re-derive them.
 
 Gate: run \`git log --oneline\`. If milestone ${N} > 1 and there is no "Milestone ${N - 1}" commit, set blocked=true.
 Put any unclear construction-side point into open_questions instead of assuming. Plan nothing outside docs/requirements.md.
@@ -139,7 +191,7 @@ if (plan.blocked) return { status: 'blocked', milestone: N, reason: plan.blocked
 
 if (args?.approved && args?.feedback) {
   plan = await agent(
-    `You are the PLANNER. Revise this plan for milestone ${N} according to the user's feedback. Change only what the feedback requires.\n\nFEEDBACK:\n${args.feedback}\n\nPLAN:\n${JSON.stringify(plan)}`,
+    `You are the PLANNER. ${skills('plan')}\nRevise this plan for milestone ${N} according to the user's feedback. Change only what the feedback requires.\n\nFEEDBACK:\n${args.feedback}\n\nPLAN:\n${JSON.stringify(plan)}`,
     { label: 'planner:revise', phase: 'Plan', schema: PLAN, ...M.planner },
   )
 }
@@ -153,10 +205,17 @@ const PLAN_TEXT = fmtPlan(plan)
 // ---------- 2..3. BUILD -> VERIFY loop ----------
 const tester = () => agent(
   `You are the TESTER for milestone ${N}. Do NOT edit source files; only verify.
+${skills('test')}
+Apply verification-before-completion strictly: every claim in your report must come from command output you ran in this session. Use systematic-debugging only to locate the root cause of a failure and put it in failures[].detail; do not fix it.
+
+${DATASET}
+
+${ENV}
+
 1. Run every test command and report each result:\n${plan.test_commands.map(c => `   ${c}`).join('\n')}
    Also run the full existing backend and frontend test suites to catch regressions.
-2. Trial run: start the app (prefer \`make dev\`; run in background, wait for health), then:\n${plan.trial_run.map(s => `   - ${s}`).join('\n')}
-   Use the real file(s) in "Challenge A Dataset/". Confirm a faulty/garbage file gives an understandable error, not a crash. Stop every process you started.
+2. Trial run: start the app (\`make dev\` if make exists, otherwise the documented no-make equivalent; run in background, wait for health), then:\n${plan.trial_run.map(s => `   - ${s}`).join('\n')}
+   Use the real file(s) in "${DATA_DIR}/", including 501-24-01_GAEB-XML_sas.x83 for the other namespace. Confirm a faulty/garbage file gives an understandable error, not a crash. Stop every process you started.
 3. Report selected/reviewed coverage and label status from data/ground_truth.json. Score only if evaluation_ready=true with approved labels; otherwise say accuracy is not measured.
 Report failures with minimal excerpts. Do not log BoQ content beyond what identifies the failure.`,
   { label: 'tester', phase: 'Verify', schema: TEST, ...M.tester },
@@ -164,8 +223,9 @@ Report failures with minimal excerpts. Do not log BoQ content beyond what identi
 
 const reviewer = (prior) => agent(
   prior
-    ? `You are the REVIEWER for milestone ${N}. Re-check ONLY whether these previously blocking issues are fixed, and whether the fixes introduced new blocking problems (\`git diff\` of the touched files):\n${JSON.stringify(prior)}`
-    : `You are the REVIEWER for milestone ${N}. Review the uncommitted changes (\`git status\`, \`git diff\`, plus untracked files) against this plan and the Fixed rules in CLAUDE.md.
+    ? `You are the REVIEWER for milestone ${N}. ${skills('review')}\nRe-check ONLY whether these previously blocking issues are fixed, and whether the fixes introduced new blocking problems (\`git diff\` of the touched files):\n${JSON.stringify(prior)}`
+    : `You are the REVIEWER for milestone ${N}. ${skills('review')}
+Act as the code-reviewer described in code-reviewer.md (you ARE the dispatched reviewer; do not dispatch another). Review the uncommitted changes (\`git status\`, \`git diff\`, plus untracked files) against this plan, the Fixed rules in CLAUDE.md, and the relevant F-IDs/checks in ${REQ_DOC}. Map its Critical/Important issues to blocking and Minor to nits.
 
 PLAN:\n${PLAN_TEXT}
 
@@ -177,10 +237,16 @@ Everything else is a nit. Be specific: file, line, concrete fix.`,
 phase('Build')
 let dev = await agent(
   `You are the DEVELOPER. Implement this approved plan completely. Follow CLAUDE.md Fixed rules and the Finding schema.
+${skills('build')}
+Execute the plan task by task (executing-plans) with strict TDD: for each task write the failing test first, run it and see it fail, then the minimal code, then see it pass. Every rule: one hit + one non-hit test. Before returning status "done", apply verification-before-completion: run the test commands and only claim what their output shows.
+
+${DATASET}
+
+${ENV}
 
 ${PLAN_TEXT}
 
-Write the tests the plan names (every rule: one hit + one non-hit test). Run the test commands yourself before finishing and fix what fails. Do not commit. Do not modify "Challenge A Dataset/" or data/ originals.`,
+Look up requirement details in ${REQ_DOC} by F-ID/check ID if the plan is unclear. Do not commit. Do not modify "${DATA_DIR}/" or data/ originals.`,
   { label: 'developer', phase: 'Build', schema: DEV, ...M.devFirst },
 )
 
@@ -198,6 +264,10 @@ while (true) {
   openIssues = review.approved ? null : review.blocking
   dev = await agent(
     `You are the DEVELOPER, fix round ${round} for milestone ${N}. Fix exactly these problems, nothing else. Re-run the affected tests before finishing. Do not commit.
+${skills('fix')}
+For review issues apply receiving-code-review (verify each claim against the code; if one is technically wrong, do not implement it and explain in notes). For test failures apply systematic-debugging (root cause before fix) and add a regression test first (TDD).
+
+${ENV}
 
 ${test.passed ? '' : `TEST FAILURES:\n${JSON.stringify(test.failures)}\n`}${review.approved ? '' : `BLOCKING REVIEW ISSUES:\n${JSON.stringify(review.blocking)}\n`}
 Plan context (milestone goal): ${GOAL}`,
@@ -209,8 +279,10 @@ Plan context (milestone goal): ${GOAL}`,
 phase('Release')
 const release = await agent(
   `You are RELEASE. Commit and push milestone ${N}.
+${skills('release')}
+The integration option is already decided: commit on ${BRANCH} and push (finishing-a-development-branch option "push"); do not offer options, merge other branches or delete anything. Per verification-before-completion, confirm the tester's green result is still valid by running \`uv run pytest\` once before committing; abort (committed=false) if it fails.
 1. \`git checkout ${BRANCH}\` (create it if missing). \`git add -A\`.
-2. Run \`git diff --cached --name-only\`. ABORT (committed=false) if any staged path is .env (not .env.example), a key/credential file, anything under "Challenge A Dataset/", data/, uploads/, cache/, node_modules/, or a *.sqlite file. Unstage nothing silently; report it.
+2. Run \`git diff --cached --name-only\`. ABORT (committed=false) if any staged path is .env (not .env.example), a key/credential file, anything under "Dataset/", "Challenge A Dataset/", .agents/, data/, uploads/, cache/, node_modules/, or a *.sqlite file. Unstage nothing silently; report it.
 3. Commit with message:
 Milestone ${N}: ${GOAL.split(':')[0]}
 

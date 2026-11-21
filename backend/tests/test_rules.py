@@ -1,0 +1,491 @@
+"""Hit and non-hit tests for every rule, plus registry and finding-schema checks.
+
+Documents built here are small synthetic fixtures; real-file expectations use the supplied
+dataset (see conftest).
+"""
+
+from decimal import Decimal
+
+import pytest
+from conftest import NUMMER_001, NUMMER_8209, PROJEKT_004, SAS_501
+
+from app.rules import registered_rules, run_rules
+from app.rules.r03 import usual_step
+from app.schemas import (
+    Action,
+    BoQDocument,
+    BoQNode,
+    Category,
+    Finding,
+    ImportLog,
+    Item,
+    ItemType,
+    NodeKind,
+    Severity,
+)
+
+FINDING_FIELDS = {
+    "check_id",
+    "source",
+    "category",
+    "severity",
+    "item_numbers",
+    "quote",
+    "reasoning",
+    "value_share",
+    "action",
+    "confidence",
+}
+
+
+def make_item(
+    oz: str,
+    *,
+    node_id: str | None = "01",
+    quantity: str | None = "1",
+    unit: str | None = "m",
+    unit_price: str | None = None,
+    total_price: str | None = None,
+    in_total: bool = True,
+    item_type: ItemType = ItemType.NORMAL,
+    item_id: str | None = None,
+) -> Item:
+    return Item(
+        id=item_id or f"{node_id}:{oz}:{quantity}:{unit}",
+        node_id=node_id,
+        oz=oz,
+        short_text=f"Kurztext {oz}",
+        quantity=Decimal(quantity) if quantity is not None else None,
+        unit=unit,
+        unit_price=Decimal(unit_price) if unit_price is not None else None,
+        total_price=Decimal(total_price) if total_price is not None else None,
+        in_total=in_total,
+        item_type=item_type,
+    )
+
+
+def make_document(
+    items: list[Item], nodes: list[BoQNode] | None = None, **log: object
+) -> BoQDocument:
+    nodes = (
+        nodes
+        if nodes is not None
+        else [BoQNode(id="01", kind=NodeKind.TITLE, name="Titel", source_quote="Titel")]
+    )
+    return BoQDocument(
+        nodes=nodes,
+        items=items,
+        import_log=ImportLog(item_count=len(items), title_count=len(nodes), **log),
+    )
+
+
+def numbered_items(numbers: list[int], *, width: int = 4, node_id: str = "01") -> list[Item]:
+    return [make_item(f"{node_id}.{number:0{width}d}", node_id=node_id) for number in numbers]
+
+
+def run(document: BoQDocument, check_id: str) -> list[Finding]:
+    return run_rules(document, {check_id})
+
+
+# ------------------------------------------------------------------ registry
+
+
+def test_registry_contains_exactly_r01_to_r04():
+    assert sorted(registered_rules()) == ["R01", "R02", "R03", "R04"]
+
+
+def test_unknown_rule_is_rejected():
+    with pytest.raises(ValueError):
+        run_rules(make_document([]), {"R99"})
+
+
+def test_failing_rule_is_reported_and_skipped_when_asked(monkeypatch):
+    def broken(_document):
+        raise RuntimeError("kaputt")
+
+    rules = registered_rules()
+    rules["R01"] = broken
+    monkeypatch.setattr("app.rules.registered_rules", lambda: rules)
+    document = make_document([make_item("01.0001", quantity="0")])
+    errors: list[str] = []
+    findings = run_rules(document, on_error=lambda check_id, error: errors.append(check_id))
+    assert errors == ["R01"]
+    assert all(finding.check_id != "R01" for finding in findings)
+    with pytest.raises(RuntimeError):
+        run_rules(document)
+
+
+# ----------------------------------------------------------------------- R01
+
+
+def test_r01_hits_missing_zero_and_negative_quantity():
+    document = make_document(
+        [
+            make_item("01.0001", quantity=None),
+            make_item("01.0002", quantity="0"),
+            make_item("01.0003", quantity="-1"),
+        ]
+    )
+    findings = run(document, "R01")
+    assert sorted(f.item_numbers[0] for f in findings) == ["01.0001", "01.0002", "01.0003"]
+    assert {f.severity for f in findings} == {Severity.HIGH}
+
+
+def test_r01_does_not_hit_positive_quantity():
+    document = make_document([make_item("01.0001", quantity="0.001"), make_item("01.0002")])
+    assert run(document, "R01") == []
+
+
+# ----------------------------------------------------------------------- R02
+
+
+def test_r02_hits_missing_unknown_and_inconsistent_units():
+    document = make_document(
+        [
+            make_item("01.0001", unit=None),
+            make_item("01.0002", unit="xyz"),
+            make_item("01.0003", unit="m2"),
+            make_item("01.0004", unit="qm"),
+        ]
+    )
+    findings = {f.severity: f for f in run(document, "R02")}
+    assert set(findings) == {Severity.HIGH, Severity.MEDIUM, Severity.LOW}
+    assert findings[Severity.HIGH].item_numbers == ["01.0001"]
+    assert findings[Severity.MEDIUM].item_numbers == ["01.0002"]
+    assert findings[Severity.LOW].item_numbers == ["01.0003", "01.0004"]
+
+
+def test_r02_does_not_hit_known_consistent_units():
+    document = make_document(
+        [make_item(f"01.{i:04d}", unit=unit) for i, unit in enumerate(["m", "m2", "m3", "St", "kg", "psch", "h"], 1)]
+    )
+    assert run(document, "R02") == []
+
+
+@pytest.mark.parametrize("unit", ["StWo", "mWo", "m2d", "md", "Wo", "d", "Jahr", "Std.", "Std", "h"])
+def test_r02_knows_the_user_confirmed_units(unit):
+    assert run(make_document([make_item("01.0001", unit=unit)]), "R02") == []
+
+
+def test_r02_std_and_h_give_exactly_one_low_finding():
+    document = make_document(
+        [
+            make_item("01.0001", unit="Std"),
+            make_item("01.0002", unit="Std."),
+            make_item("01.0003", unit="h"),
+            make_item("01.0004", unit="h"),
+        ]
+    )
+    findings = run(document, "R02")
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.LOW
+    assert findings[0].item_numbers == ["01.0001", "01.0002", "01.0003", "01.0004"]
+    assert all(spelling in findings[0].reasoning for spelling in ("„Std“", "„Std.“", "„h“"))
+
+
+# ----------------------------------------------------------------------- R03
+
+
+def test_r03_hits_duplicate_item_number():
+    items = [
+        make_item("01.0010", item_id="a"),
+        make_item("01.0010", item_id="b"),
+        make_item("01.0020", item_id="c"),
+        make_item("01.0030", item_id="d"),
+    ]
+    findings = run(make_document(items), "R03")
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.HIGH
+    assert findings[0].item_numbers == ["01.0010"]
+    assert findings[0].item_ids == ["a", "b"]
+
+
+def test_r03_does_not_hit_unique_numbers():
+    assert run(make_document(numbered_items([10, 20, 30])), "R03") == []
+
+
+def test_r03_step_1_without_gap_is_not_a_hit():
+    assert run(make_document(numbered_items([1, 2, 3, 4])), "R03") == []
+
+
+def test_r03_step_1_gap_names_missing_number():
+    findings = run(make_document(numbered_items([1, 2, 4])), "R03")
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.MEDIUM
+    assert "„01.0003“" in findings[0].reasoning
+    assert findings[0].item_numbers == ["01.0002", "01.0004"]
+
+
+def test_r03_step_10_without_gap_is_not_a_hit():
+    assert run(make_document(numbered_items([10, 20, 30, 40])), "R03") == []
+
+
+def test_r03_step_10_gap_names_only_the_missing_step():
+    findings = run(make_document(numbered_items([10, 20, 40, 50])), "R03")
+    assert len(findings) == 1
+    assert "„01.0030“" in findings[0].reasoning
+    assert "Schrittweite 10" in findings[0].reasoning
+    # The numbers between the steps are not reported one by one.
+    assert "0021" not in findings[0].reasoning and "0039" not in findings[0].reasoning
+
+
+def test_r03_large_gap_is_one_range_finding():
+    findings = run(make_document(numbered_items([10, 20, 30, 40, 100])), "R03")
+    assert len(findings) == 1
+    assert "„01.0050“ bis „01.0090“ (5 Ordnungszahlen)" in findings[0].reasoning
+
+
+def test_r03_start_offset_is_not_reported():
+    assert run(make_document(numbered_items([10, 20, 30])), "R03") == []
+    assert run(make_document(numbered_items([5, 6, 7, 8])), "R03") == []
+
+
+def test_r03_deviation_from_usual_step_is_reported():
+    findings = run(make_document(numbered_items([10, 20, 30, 45, 55, 65])), "R03")
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.MEDIUM
+    assert "Abweichung von der üblichen Schrittweite 10" in findings[0].reasoning
+    assert findings[0].item_numbers[0] == "01.0045"
+
+
+def test_r03_difference_smaller_than_step_is_a_deviation():
+    findings = run(make_document(numbered_items([10, 20, 30, 40, 45, 50, 60, 70])), "R03")
+    assert len(findings) == 2
+    assert all("Abweichung von der üblichen Schrittweite 10" in f.reasoning for f in findings)
+
+
+def test_r03_checks_each_title_with_its_own_step():
+    items = numbered_items([1, 2, 3, 4], node_id="01") + numbered_items([10, 20, 30], node_id="02")
+    nodes = [
+        BoQNode(id="01", kind=NodeKind.TITLE),
+        BoQNode(id="02", kind=NodeKind.TITLE),
+    ]
+    assert run(make_document(items, nodes), "R03") == []
+
+
+def test_r03_ignores_titles_with_fewer_than_two_numbers_and_non_numeric_oz():
+    items = [make_item("01.0010"), make_item("01.A"), make_item("02.0100", node_id="02")]
+    nodes = [BoQNode(id="01", kind=NodeKind.TITLE), BoQNode(id="02", kind=NodeKind.TITLE)]
+    assert run(make_document(items, nodes), "R03") == []
+
+
+@pytest.mark.parametrize(
+    ("numbers", "expected"),
+    [([1, 2, 3, 4], 1), ([10, 20, 40, 50], 10), ([1, 2, 4], 1), ([10, 30], 20), ([1, 3, 4, 5], 1)],
+)
+def test_usual_step_is_most_common_difference_smallest_on_tie(numbers, expected):
+    assert usual_step(numbers) == expected
+
+
+# ----------------------------------------------------------------------- R04
+
+
+def test_r04_hits_item_total_that_differs_from_quantity_times_price():
+    document = make_document(
+        [make_item("01.0001", quantity="4", unit_price="2.50", total_price="11.00")],
+        total_status="priced",
+        total_amount=Decimal("11.00"),
+    )
+    findings = run(document, "R04")
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.HIGH
+    assert "11,00 €" in findings[0].reasoning and "10,00 €" in findings[0].reasoning
+
+
+def test_r04_does_not_hit_matching_total_with_commercial_rounding():
+    # 3 x 0.335 = 1.005, which rounds half up to 1.01.
+    document = make_document(
+        [
+            make_item("01.0001", quantity="4", unit_price="2.50", total_price="10.00"),
+            make_item("01.0002", quantity="3", unit_price="0.335", total_price="1.01"),
+        ]
+    )
+    assert run(document, "R04") == []
+
+
+def test_r04_unknown_prices_are_not_defects():
+    document = make_document(
+        [
+            make_item("01.0001"),
+            make_item("01.0002", unit_price="3.00"),
+            make_item("01.0003", total_price="3.00"),
+        ]
+    )
+    assert run(document, "R04") == []
+
+
+def title_with_total(total: str) -> list[BoQNode]:
+    return [BoQNode(id="01", kind=NodeKind.TITLE, name="Titel", total_price=Decimal(total))]
+
+
+def test_r04_hits_title_total_that_differs_from_item_sum():
+    items = [
+        make_item("01.0001", quantity="1", unit_price="10", total_price="10.00"),
+        make_item("01.0002", quantity="1", unit_price="5", total_price="5.00"),
+    ]
+    findings = run(make_document(items, title_with_total("16.00")), "R04")
+    assert len(findings) == 1
+    assert "16,00 €" in findings[0].reasoning and "15,00 €" in findings[0].reasoning
+
+
+def test_r04_does_not_hit_matching_title_total():
+    items = [
+        make_item("01.0001", quantity="1", unit_price="10", total_price="10.00"),
+        make_item("01.0002", quantity="1", unit_price="5", total_price="5.00"),
+    ]
+    assert run(make_document(items, title_with_total("15.00")), "R04") == []
+
+
+def contingency_items(with_total_included: bool = True) -> list[Item]:
+    return [
+        make_item("01.0001", quantity="1", unit_price="40", total_price="40.00"),
+        make_item(
+            "01.0002",
+            quantity="1",
+            unit_price="100",
+            total_price="100.00",
+            item_type=ItemType.CONTINGENCY,
+            in_total=with_total_included,
+        ),
+        make_item(
+            "01.0003",
+            quantity="1",
+            unit_price="50",
+            total_price="50.00",
+            item_type=ItemType.CONTINGENCY,
+            in_total=False,
+        ),
+    ]
+
+
+def test_r04_title_sum_excludes_without_total_and_includes_with_total():
+    # 40 (normal) + 100 (WithTotal) = 140; the WithoutTotal item (50) is left out.
+    assert run(make_document(contingency_items(), title_with_total("140.00")), "R04") == []
+
+
+def test_r04_title_total_including_without_total_item_is_a_hit():
+    findings = run(make_document(contingency_items(), title_with_total("190.00")), "R04")
+    assert len(findings) == 1
+    assert "140,00 €" in findings[0].reasoning
+    assert "Bedarfspositionen ohne Gesamtbetrag (1)" in findings[0].reasoning
+    assert findings[0].item_numbers == ["01.0001", "01.0002"]
+
+
+def test_r04_title_total_missing_with_total_item_is_a_hit():
+    # If the WithTotal item were excluded, 40 would match; it must be included.
+    findings = run(make_document(contingency_items(), title_with_total("40.00")), "R04")
+    assert len(findings) == 1
+
+
+def test_r04_title_sum_skipped_when_an_included_item_is_unpriced():
+    items = [
+        make_item("01.0001", quantity="1", unit_price="10", total_price="10.00"),
+        make_item("01.0002"),
+    ]
+    assert run(make_document(items, title_with_total("999.00")), "R04") == []
+
+
+def test_r04_title_sum_covers_subtitles():
+    nodes = [
+        BoQNode(id="01", kind=NodeKind.TITLE, total_price=Decimal("30.00")),
+        BoQNode(id="01.01", parent_id="01", kind=NodeKind.SUBTITLE),
+    ]
+    items = [
+        make_item("01.01.0001", node_id="01.01", quantity="1", unit_price="10", total_price="10.00"),
+        make_item("01.0001", node_id="01", quantity="2", unit_price="10", total_price="20.00"),
+    ]
+    assert run(make_document(items, nodes), "R04") == []
+
+
+def test_r04_on_synthetic_priced_fixture(priced_document):
+    findings = run_rules(priced_document, {"R04"})
+    assert sorted(tuple(f.item_numbers) for f in findings) == [
+        ("02.0010",),
+        ("02.0010", "02.0020"),
+        ("04.0010",),
+    ]
+    # Titles 01 and 03 are consistent (title 03 only when WithTotal in / WithoutTotal out).
+    assert all(not any(oz.startswith(("01.", "03.")) for oz in f.item_numbers) for f in findings)
+
+
+# ------------------------------------------------------- synthetic defects
+
+
+def test_synthetic_defects_fixture_hits_r01_r02_r03(defects_document):
+    findings = run_rules(defects_document)
+    by_check: dict[str, list[Finding]] = {}
+    for finding in findings:
+        by_check.setdefault(finding.check_id, []).append(finding)
+    assert sorted(by_check) == ["R01", "R02", "R03"]
+    assert sorted(f.item_numbers[0] for f in by_check["R01"]) == ["01.0003", "01.0004", "01.0005"]
+    assert sorted(f.severity.value for f in by_check["R02"]) == ["high", "low", "low", "medium"]
+    reasons = " ".join(f.reasoning for f in by_check["R03"])
+    assert "„02.0030“" in reasons and "„01.0002“" in reasons
+    assert any(f.severity is Severity.HIGH and f.item_numbers == ["03.0010"] for f in by_check["R03"])
+
+
+# ------------------------------------------------------- finding schema
+
+
+def test_every_finding_has_the_full_schema(defects_document, priced_document):
+    findings = run_rules(defects_document) + run_rules(priced_document)
+    assert len(findings) > 10
+    assert len({f.id for f in findings}) == len(findings)
+    for finding in findings:
+        dumped = finding.model_dump()
+        assert FINDING_FIELDS <= set(dumped)
+        assert finding.source == "rule"
+        assert finding.category is Category.ERROR
+        assert finding.severity in set(Severity)
+        assert finding.action is Action.BIDDER_QUESTION
+        assert finding.confidence is None
+        assert finding.item_numbers and finding.quote and finding.reasoning
+        assert finding.item_ids
+        assert Finding.model_validate(dumped) == finding
+
+
+def test_rule_quote_is_literal_text_of_the_item(defects_document):
+    texts = {item.id: item for item in defects_document.items}
+    for finding in run_rules(defects_document):
+        item = texts[finding.item_ids[0]]
+        assert finding.quote in (item.short_text, item.long_text, item.oz)
+
+
+def test_value_share_only_for_priced_documents(priced_document, defects_document):
+    priced = {tuple(f.item_numbers): f for f in run_rules(priced_document, {"R04"})}
+    # 11.00 of the 252.50 BoQ total.
+    assert priced[("02.0010",)].value_share == Decimal("4.36")
+    assert all(f.value_share is None for f in run_rules(defects_document))
+
+
+def test_findings_are_deterministic(defects_document):
+    first = [f.model_dump() for f in run_rules(defects_document)]
+    second = [f.model_dump() for f in run_rules(defects_document)]
+    assert first == second
+
+
+# ------------------------------------------------------------- real files
+
+
+def test_projekt_004_has_no_formal_findings(real_documents):
+    assert run_rules(real_documents[PROJEKT_004]) == []
+
+
+@pytest.mark.parametrize("name", [PROJEKT_004, NUMMER_8209, NUMMER_001, SAS_501])
+def test_no_numbering_quantity_or_total_findings_on_real_files(real_documents, name):
+    findings = run_rules(real_documents[name])
+    assert [f for f in findings if f.check_id in {"R01", "R03", "R04"}] == []
+    assert [f for f in findings if f.check_id == "R02" and f.severity is not Severity.LOW] == []
+
+
+def test_nummer_001_has_exactly_one_low_std_h_finding(real_documents):
+    findings = run_rules(real_documents[NUMMER_001])
+    assert len(findings) == 1
+    assert findings[0].check_id == "R02" and findings[0].severity is Severity.LOW
+    assert "„Std“" in findings[0].reasoning and "„h“" in findings[0].reasoning
+
+
+def test_sas_501_reports_st_stk_spelling_once(real_documents):
+    findings = run_rules(real_documents[SAS_501])
+    assert len(findings) == 1
+    assert "„St“" in findings[0].reasoning and "„Stk“" in findings[0].reasoning

@@ -1,14 +1,34 @@
 import { formatCurrency, formatDecimal } from "../format";
-import type { ImportLog } from "../types";
+import type { ImportIssue, ImportLog } from "../types";
 
-export function ImportLogPanel({ log }: { log: ImportLog }) {
-  const totalLabel =
-    log.total_status === "unpriced"
-      ? "Unbewertet"
-      : log.total_status === "partial"
-        ? "Nur teilweise bewertet"
-        : formatCurrency(log.total_amount);
+interface Props {
+  log: ImportLog;
+  remarks: string[];
+}
 
+function totalLabel(log: ImportLog): string {
+  if (log.total_status === "unpriced" || log.total_amount === null) return "nicht bepreist";
+  if (log.total_status === "partial") {
+    return `${formatCurrency(log.total_amount)} (Teilsumme)`;
+  }
+  return formatCurrency(log.total_amount);
+}
+
+function IssueList({ issues }: { issues: ImportIssue[] }) {
+  return (
+    <ul>
+      {issues.map((issue, index) => (
+        <li key={`${issue.line ?? "unbekannt"}-${index}`}>
+          {issue.line !== null && <span>Zeile {issue.line}: </span>}
+          {issue.item_number && <span>OZ {issue.item_number}: </span>}
+          {issue.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ImportLogPanel({ log, remarks }: Props) {
   return (
     <section className="import-log" aria-labelledby="import-log-title">
       <div className="section-heading compact">
@@ -29,7 +49,7 @@ export function ImportLogPanel({ log }: { log: ImportLog }) {
         </div>
         <div className="metric">
           <span>LV-Summe</span>
-          <strong>{totalLabel}</strong>
+          <strong>{totalLabel(log)}</strong>
         </div>
         <div className="metric">
           <span>Nicht lesbare Stellen</span>
@@ -38,16 +58,22 @@ export function ImportLogPanel({ log }: { log: ImportLog }) {
       </div>
       {log.unreadable.length > 0 && (
         <details className="issue-details" open>
-          <summary>Hinweise zum Import</summary>
-          <ul>
-            {log.unreadable.map((issue, index) => (
-              <li key={`${issue.line ?? "unbekannt"}-${index}`}>
-                {issue.line !== null && <span>Zeile {issue.line}: </span>}
-                {issue.item_number && <span>OZ {issue.item_number}: </span>}
-                {issue.message}
-              </li>
-            ))}
-          </ul>
+          <summary>Nicht lesbare Stellen ({log.unreadable.length})</summary>
+          <IssueList issues={log.unreadable} />
+        </details>
+      )}
+      {log.warnings.length > 0 && (
+        <details className="issue-details" open>
+          <summary>Warnungen zum Import ({log.warnings.length})</summary>
+          <IssueList issues={log.warnings} />
+        </details>
+      )}
+      {remarks.length > 0 && (
+        <details className="remarks document-remarks">
+          <summary>Vorbemerkungen zum Leistungsverzeichnis ({remarks.length})</summary>
+          {remarks.map((remark, index) => (
+            <p key={index}>{remark}</p>
+          ))}
         </details>
       )}
     </section>
