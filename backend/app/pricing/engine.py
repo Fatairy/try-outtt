@@ -209,11 +209,11 @@ def _price_item(
     suppliers: set[str] = set()
     seen_evidence: set[str] = set()
     for material in recipe.materials:
-        selection = select_observations(
-            catalogue.list_candidates(material.material_key, material.unit, request.region), material, request
-        )
+        candidates = catalogue.list_candidates(material.material_key, material.unit, request.region)
+        selection = select_observations(candidates, material, request)
         groups.setdefault((material.material_key, material.unit), selection)
-        name = selection.accepted[0].specification if selection.accepted else material.material_key
+        named = selection.accepted or [c for c in candidates if c.material_key == material.material_key]
+        name = named[0].specification if named else material.material_key
         for observation in selection.accepted:
             if observation.observation_id not in seen_evidence:
                 seen_evidence.add(observation.observation_id)

@@ -11,6 +11,7 @@ import {
   rememberEstimate,
   saveRecipes,
 } from "./api";
+import { fractionToPercentText, percentToFraction } from "./numbers";
 import { RecipeEditor } from "./RecipeEditor";
 import type { CostBasis, CostRecipe, Estimate, EstimateItem, EstimateRequest, ItemStatus, MaterialGroup, MaterialOption, Scenario, TitleTotal } from "./contracts";
 
@@ -39,6 +40,7 @@ export interface AssumptionInput {
   margin: string;
   risk: string;
   overhead: string;
+  confirmCommonDate: boolean;
 }
 
 export const defaultAssumptions: AssumptionInput = {
@@ -47,26 +49,12 @@ export const defaultAssumptions: AssumptionInput = {
   margin: "",
   risk: "",
   overhead: "0",
+  confirmCommonDate: false,
 };
 
-type Errors = Partial<Record<keyof AssumptionInput, string>>;
+type Errors = Partial<Record<Exclude<keyof AssumptionInput, "confirmCommonDate">, string>>;
 
-const percentPattern = /^-?\d{1,3}([.,]\d{1,4})?$/;
-
-/** "3,5" -> "0.035" without binary floating point. Returns null for invalid text. */
-export function percentToFraction(text: string): string | null {
-  const trimmed = text.trim().replace(",", ".");
-  if (!percentPattern.test(trimmed)) return null;
-  const negative = trimmed.startsWith("-");
-  const [whole, fraction = ""] = trimmed.replace("-", "").split(".");
-  const digits = (whole.padStart(3, "0") + fraction).replace(/^0+(?=\d)/, "");
-  const scale = fraction.length + 2;
-  const padded = digits.padStart(scale + 1, "0");
-  const intPart = padded.slice(0, padded.length - scale).replace(/^0+(?=\d)/, "");
-  const fracPart = padded.slice(padded.length - scale).replace(/0+$/, "");
-  const result = fracPart ? `${intPart}.${fracPart}` : intPart;
-  return negative && result !== "0" ? `-${result}` : result;
-}
+export { percentToFraction } from "./numbers";
 
 /** Validates the form; returns German messages per field or the API request. */
 export function validateAssumptions(input: AssumptionInput): { errors: Errors; request: EstimateRequest | null } {
@@ -76,7 +64,7 @@ export function validateAssumptions(input: AssumptionInput): { errors: Errors; r
     errors.futureYears = "Bitte eine ganze Zahl von 0 bis 50 Jahren eingeben.";
   }
   const escalation = percentToFraction(input.escalation);
-  if (escalation === null) errors.escalation = "Bitte einen Prozentwert eingeben, z. B. 3 oder 2,5.";
+  if (escalation === null) errors.escalation = "Bitte einen Prozentwert mit Komma eingeben, z. B. 3 oder 2,5.";
   else if (Number(escalation) <= -1) errors.escalation = "Die Preissteigerung muss größer als −100 % sein.";
   else if (Number(escalation) > 1) errors.escalation = "Höchstens 100 % pro Jahr.";
 
@@ -109,13 +97,11 @@ export function validateAssumptions(input: AssumptionInput): { errors: Errors; r
       overhead: overhead!,
       region: null,
       recipe_version: null,
+      confirm_common_date: input.confirmCommonDate,
     },
   };
 }
 
-function fractionToPercentText(fraction: string): string {
-  return formatDecimal(String(Number(fraction) * 100), 4);
-}
 
 export const evidenceLevelLabels: Record<MaterialGroup["evidence_level"], string> = {
   single: "Einzelwert",
@@ -448,12 +434,14 @@ export function PricingPanel({
           margin: fractionToPercentText(loaded.assumptions.company_margin),
           risk: fractionToPercentText(loaded.assumptions.risk_allowance),
           overhead: fractionToPercentText(loaded.assumptions.overhead),
+          confirmCommonDate: Boolean(loaded.assumptions.confirm_common_date),
         });
       })
       .catch((cause: unknown) => {
         if (!active) return;
         if (cause instanceof PricingApiError && cause.unavailable) setUnavailable(cause.message);
-        else forgetEstimate(projectId);
+        else if (cause instanceof PricingApiError && cause.notFound) forgetEstimate(projectId);
+        else setError("Die gespeicherte Kalkulation konnte gerade nicht geladen werden. Bitte später erneut öffnen.");
       });
     return () => {
       active = false;
@@ -493,7 +481,9 @@ export function PricingPanel({
   }, [estimate, statusFilter]);
 
   const coverage = estimate?.coverage;
-  const pointOnly = estimate ? estimate.coverage.range_evidence_items === 0 && estimate.coverage.priced_items > 0 : false;
+  const pointOnly = estimate
+    ? estimate.coverage.priced_items > 0 && estimate.coverage.fixed_assumption_items === estimate.coverage.priced_items
+    : false;
   const itemCoverage =
     coverage && coverage.active_items > 0
       ? formatDecimal(String((coverage.priced_items / coverage.active_items) * 100), 1) + " %"
@@ -551,6 +541,14 @@ export function PricingPanel({
           error={errors.margin}
           onChange={set("margin")}
         />
+        <label className="checkbox-field">
+          <input
+            type="checkbox"
+            checked={input.confirmCommonDate}
+            onChange={(event) => setInput({ ...input, confirmCommonDate: event.target.checked })}
+          />
+          <span>Unterschiedliche Preisstände als gemeinsamen Stichtag bestätigen (keine Indexanpassung)</span>
+        </label>
         <button type="submit" className="primary-button" disabled={busy}>
           {busy ? "Wird berechnet …" : estimate ? "Neu berechnen" : "Preise berechnen"}
         </button>
@@ -600,8 +598,8 @@ export function PricingPanel({
             )}
             {pointOnly && (
               <p className="info-banner">
-                Einzelwert: alle einbezogenen Kosten beruhen auf bestätigten Festwerten – keine beobachtete
-                Marktspanne.
+                Festwerte: alle bepreisten Positionen beruhen auf bestätigten Einzelwerten oder manuellen Kosten –
+                keine beobachtete Marktspanne.
               </p>
             )}
             <div className="scenario-cards">
@@ -673,7 +671,7 @@ export function PricingPanel({
               <div className="legend">
                 <span className="basis-chip material_supply">Materialkosten</span>
                 <span className="basis-chip installed_selling_rate">Einbaupreis-Vergleich</span>
-                <span className="basis-chip direct_cost">Angebotspreis kalkuliert</span>
+                <span className="basis-chip bid">Kalkulierter Angebotspreis</span>
               </div>
             </div>
 
@@ -687,7 +685,9 @@ export function PricingPanel({
                     <th>Status</th>
                     <th className="number-cell">EP Median</th>
                     <th className="number-cell">GP Median</th>
-                    <th />
+                    <th>
+                      <span className="visually-hidden">Details</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -710,6 +710,7 @@ export function PricingPanel({
                             type="button"
                             className="expander"
                             aria-expanded={openItem === item.item_id}
+                            aria-label={`${openItem === item.item_id ? "Details schließen" : "Details"} zu OZ ${item.oz}`}
                             onClick={() => setOpenItem(openItem === item.item_id ? null : item.item_id)}
                           >
                             {openItem === item.item_id ? "Schließen" : "Details"}

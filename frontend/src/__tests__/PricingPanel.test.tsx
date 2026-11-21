@@ -39,6 +39,7 @@ describe("percent conversion and validation", () => {
       margin: "100",
       risk: "",
       overhead: "0",
+      confirmCommonDate: false,
     });
     expect(request).toBeNull();
     expect(errors.futureYears).toMatch(/0 bis 50/);
@@ -48,7 +49,7 @@ describe("percent conversion and validation", () => {
   });
 
   it("builds the API request with decimal-string fractions", () => {
-    const { request } = validateAssumptions({ futureYears: "2", escalation: "3", margin: "10", risk: "5", overhead: "" });
+    const { request } = validateAssumptions({ futureYears: "2", escalation: "3", margin: "10", risk: "5", overhead: "", confirmCommonDate: false });
     expect(request).toMatchObject({
       future_years: 2,
       annual_escalation: "0.03",
@@ -107,7 +108,7 @@ describe("PricingPanel", () => {
     const user = await fillAndCalculate({ risk: "5", margin: "10" });
     await screen.findByText("Teilsumme");
 
-    const [firstDetails, secondDetails] = screen.getAllByRole("button", { name: "Details" });
+    const [firstDetails, secondDetails] = screen.getAllByRole("button", { name: /^Details zu OZ/ });
     await user.click(firstDetails);
     expect(screen.getByText("Materialkosten je Einheit (Einkauf)")).toBeInTheDocument();
     expect(screen.getByText(/Kalkulierter Angebots-EP/)).toBeInTheDocument();
@@ -201,7 +202,7 @@ describe("PricingPanel cost recipes", () => {
     );
     const user = await fillAndCalculate({ risk: "5", margin: "10" });
     await screen.findByText("Teilsumme");
-    await user.click(screen.getAllByRole("button", { name: "Details" })[2]);
+    await user.click(screen.getAllByRole("button", { name: /^Details zu OZ/ })[2]);
     await user.selectOptions(screen.getByLabelText("Material aus geprüften Quellen"), "syn|beton");
     await user.click(screen.getByLabelText(/Einzelwert als Festwert bestätigen/));
     await user.type(screen.getByLabelText(/^Lohn/), "20,50");
@@ -210,9 +211,12 @@ describe("PricingPanel cost recipes", () => {
     expect(storeRecipes).toHaveBeenCalledWith("synthetic-project", [
       expect.objectContaining({
         item_id: "i3",
-        materials: [{ material_key: "syn|beton", unit: "m3", consumption: "1", waste: "0", confirm_point_price: true }],
-        labour: "20.50",
+        materials: [
+          { material_key: "syn|beton", unit: "m3", consumption: "1", waste: "0", confirm_point_price: true, confirm_terms: false },
+        ],
+        labour: "20.5",
         equipment: null,
+        included_elsewhere: [],
       }),
     ]);
     expect(await screen.findByText(/Kostenansatz gespeichert/)).toBeInTheDocument();
@@ -231,9 +235,9 @@ describe("PricingPanel cost recipes", () => {
     );
     const user = await fillAndCalculate({ risk: "5", margin: "10" });
     await screen.findByText("Teilsumme");
-    await user.click(screen.getAllByRole("button", { name: "Details" })[2]);
+    await user.click(screen.getAllByRole("button", { name: /^Details zu OZ/ })[2]);
     await user.type(screen.getByLabelText(/^Lohn/), "abc");
     await user.click(screen.getByRole("button", { name: "Kostenansatz speichern" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Eurobetrag");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Zahl mit Komma");
   });
 });
