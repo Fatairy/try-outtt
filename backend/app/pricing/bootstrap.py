@@ -18,6 +18,8 @@ logger = logging.getLogger("boq.pricing")
 UNIT_PRICES_DIR = PROJECT_ROOT / "data" / "external" / "unit_prices"
 PRICE_CATALOGUE = PROJECT_ROOT / "data" / "derived" / "price_catalogue" / "price_catalogue.json"
 SCRAPED = PROJECT_ROOT / "data" / "external" / "scraped_prices"
+#: Openly licensed price lists produced by scripts/fetch_reference_prices.py (git-ignored output).
+REFERENCE_PRICES = PROJECT_ROOT / "data" / "external" / "reference_prices"
 
 
 def _import_scraped(path) -> int:
@@ -47,11 +49,13 @@ def ensure_catalogue() -> dict[str, int]:
                 counts[name] = int(result.get("inserted", result.get("neu", 0)) or 0)
         except Exception as error:  # noqa: BLE001 - never block the app on catalogue input
             logger.warning("catalogue_import_failed step=%s type=%s", name, type(error).__name__)
-    if SCRAPED.exists():
-        for path in sorted(SCRAPED.glob("*.json")):
+    for folder in (SCRAPED, REFERENCE_PRICES):
+        if not folder.exists():
+            continue
+        for path in sorted(folder.glob("*.json")):
             try:
-                counts[f"scraped:{path.stem}"] = _import_scraped(path)
+                counts[f"{folder.name}:{path.stem}"] = _import_scraped(path)
             except Exception as error:  # noqa: BLE001
-                logger.warning("catalogue_import_failed step=scraped type=%s", type(error).__name__)
+                logger.warning("catalogue_import_failed step=%s type=%s", folder.name, type(error).__name__)
     logger.info("catalogue_ready steps=%d", len(counts))
     return counts

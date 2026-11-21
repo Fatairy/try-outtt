@@ -2,6 +2,14 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
+## Pricing: comparison prices, fuzzy matching, reference prices (branch codex/pricing-benchmarks)
+- Person A's SQLite catalogue wired into the pricing API and filled automatically from the tracked inputs (`app/pricing/bootstrap.py`).
+- Comparison prices from earlier projects and price lists (`app/pricing/benchmark.py`): same unit, same normalised numbers (15,0 = 15), fuzzy text similarity >= 0.65 (compound-aware word overlap + letter trigrams, abbreviations, cautious synonyms); same-project sources excluded. Shown separately from the bid, no margin, not escalated.
+- `scripts/fetch_reference_prices.py suedtirol-2017`: CC0 Richtpreisverzeichnis Tiefbau 2017 (Provinz Bozen) from a pinned Internet Archive copy -> 5,607 unit prices + 2,277 elementary prices (output git-ignored; run the script per checkout).
+- F4.1 `POST /api/projects/{id}/price-reference` and the button "Als Preisreferenz übernehmen": priced BoQs become comparison prices (text, unit, EP, project, year); duplicates of existing rows are not counted twice.
+- Draft permission request to LS M-V: `docs/claude/requests/ls-mv-preisdokumentation-anfrage.md` (not sent).
+- Real coverage: PROJEKT_004 3/50, 501-24-01 1/272; NUMMER_001 and 8209.003 exclude their own priced versions. South Tyrol adds no matches for these four BoQs (different wording/granularity).
+
 ## F1.4: GAEB 90 import (D83/D84/D86) and findings-list hardening
 - GAEB 90 import (`backend/app/importers/gaeb90.py`, `parse_gaeb90`): .d83/.d84/.d86 (any case) into the common data model, encoding heuristic cp850/cp1252, rule applicability via `missing_fields` and `requires` (`rules/registry.py`, `run_rules(on_skipped=...)`). GAEB 2000 (.p8x) gives a German "nicht unterstützt" message.
 - Fixed-width primitives moved out of `scripts/extract_price_catalogue.py` into the importer; the script imports them and keeps its output byte-identical.

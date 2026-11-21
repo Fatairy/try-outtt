@@ -7,6 +7,7 @@ import { FindingsPanel } from "./components/FindingsPanel";
 import { ImportLogPanel } from "./components/ImportLogPanel";
 import { UploadPanel } from "./components/UploadPanel";
 import { formatSource } from "./format";
+import { PriceReferenceButton } from "./pricing/PriceReferenceButton";
 import { PricingPanel } from "./pricing/PricingPanel";
 import { ProjectDetailsCard } from "./pricing/ProjectDetailsCard";
 import type { AnalysisResult, ExcelMapping, ExcelPreview, FindingReviewUpdate } from "./types";
@@ -244,6 +245,13 @@ export default function App() {
                 <span>{formatSource(result.project)}</span>
               </div>
               <div className="strip-actions">
+                {result.project.import_log.total_status !== "unpriced" && (
+                  <PriceReferenceButton
+                    key={result.project.id}
+                    projectId={result.project.id}
+                    defaultLabel={result.project.filename.replace(/\.[^.]+$/, "")}
+                  />
+                )}
                 {heldFile && result.project.excel_mapping && (
                   <button
                     className="secondary-button"

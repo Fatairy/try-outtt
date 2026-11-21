@@ -116,3 +116,20 @@ export async function saveRecipes(projectId: string, recipes: CostRecipe[]): Pro
   });
   return (await parse<{ recipes: CostRecipe[] }>(response, pricingUnavailable)).recipes;
 }
+
+export interface PriceReferenceResult {
+  source_id: string;
+  added: number;
+  unchanged: number;
+  skipped_without_price_or_text: number;
+}
+
+/** F4.1: store the priced items of this project as comparison prices for later uploads. */
+export async function addPriceReference(projectId: string, label: string, year: number): Promise<PriceReferenceResult> {
+  const response = await fetch(`${projectPath(projectId)}/price-reference`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label, year }),
+  });
+  return parse(response, pricingUnavailable);
+}

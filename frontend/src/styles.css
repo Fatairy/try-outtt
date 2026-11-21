@@ -406,3 +406,7 @@ footer { display: flex; justify-content: space-between; gap: 20px; width: min(13
 .benchmark-block { margin-top: 22px; padding: 18px 20px; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: #fbf9ff; }
 .benchmark-block h3 { margin: 0; font-size: 18px; }
 .benchmark-block .scenario-card strong { font-size: 24px; color: var(--violet); }
+.reference-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.reference-form label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.reference-form input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 15px; width: 200px; }
+.reference-form label:nth-child(2) input { width: 90px; }

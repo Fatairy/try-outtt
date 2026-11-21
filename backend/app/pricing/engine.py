@@ -332,25 +332,31 @@ def _attach_benchmark(record: EstimateItem, match: BenchmarkMatch) -> None:
         record.evidence.append(
             Evidence(
                 observation_id=row.observation_id,
-                supplier=f"Vorprojekt {row.source_id}",
+                supplier=row.supplier if row.supplier and row.supplier != row.source_id else f"Vorprojekt {row.source_id}",
                 source_url=None,
                 locator=row.locator,
                 cost_basis=CostBasis.INSTALLED_SELLING_RATE,
                 specification=row.text,
                 price=row.price,
                 unit=row.unit,
-                effective_date=None,
+                effective_date=row.effective_date,
                 retrieval_date=None,
-                region=None,
+                region=row.region,
                 delivery_basis=None,
-                date_treatment=f"Preisstand unbekannt, nicht hochgerechnet · Ähnlichkeit {similarity:.2f}",
+                date_treatment=(
+                    f"Preisstand {row.effective_date[:7] if row.effective_date else 'unbekannt'}"
+                    f"{', ' + row.region if row.region else ''}, nicht hochgerechnet · Ähnlichkeit {similarity:.2f}"
+                ),
             )
         )
-    level = "ein Vorprojekt" if match.projects == 1 else f"{match.projects} Vorprojekte"
+    level = "einer Quelle" if match.projects == 1 else f"{match.projects} Quellen"
     record.assumptions.append(
-        f"Vergleichspreis aus {len(match.rows)} Einbaupreis(en), {level}; Verkaufspreise inkl. Zuschlägen, "
-        "keine weitere Marge, Prüfstatus 'ready' (nicht freigegeben)"
+        f"Vergleichspreis aus {len(match.rows)} Einheitspreis(en) aus {level}; Preise inkl. Zuschlägen, "
+        "keine weitere Marge, nicht hochgerechnet, Prüfstatus 'ready' (nicht freigegeben)"
     )
+    foreign = sorted({row.region for row in match.rows if row.region})
+    if foreign:
+        record.assumptions.append(f"Enthält Richtpreise aus anderer Region: {', '.join(foreign)}")
 
 
 def _benchmark_summary(

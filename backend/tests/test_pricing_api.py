@@ -194,3 +194,38 @@ def test_huge_recipe_value_is_rejected_with_german_message(client):
     response = client.put(f"/api/projects/{project_id}/cost-recipes", json={"recipes": [bad]})
     assert response.status_code == 422
     assert "zu groß" in response.json()["detail"]
+
+
+def test_own_priced_boq_becomes_a_price_reference(client, priced_bytes):
+    """F4.1: priced items (text, unit, EP, project, year) are stored as comparison prices."""
+    from app.pricing.benchmark import load_pool
+
+    priced = upload(client, "synthetisch_bepreist.x84", priced_bytes).json()
+    response = client.post(
+        f"/api/projects/{priced['project']['id']}/price-reference", json={"label": "Testprojekt Kanal", "year": 2024}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["added"] > 0 and body["source_id"].startswith("REF:")
+    pool, texts = load_pool()
+    mine = [row for row in pool if row.source_id == body["source_id"]]
+    assert len(mine) == body["added"]
+    assert all(row.supplier == "Testprojekt Kanal (2024)" for row in mine)
+
+    # Adding it again changes nothing (idempotent).
+    again = client.post(
+        f"/api/projects/{priced['project']['id']}/price-reference", json={"label": "Testprojekt Kanal", "year": 2024}
+    ).json()
+    assert again["added"] == 0 and again["unchanged"] == body["added"]
+
+    # The same BoQ uploaded again must not price itself with its own reference.
+    estimate = client.post(f"/api/projects/{priced['project']['id']}/estimates", json=REQUEST).json()
+    assert body["source_id"] in {source["source_id"] for source in estimate["excluded_sources"]}
+
+
+def test_price_reference_validation(client):
+    project_id, _ = project_with_items(client, per_title=1)  # unpriced synthetic X83
+    response = client.post(f"/api/projects/{project_id}/price-reference", json={"label": "Leer", "year": 2024})
+    assert response.status_code == 422 and "keine bepreisten Positionen" in response.json()["detail"]
+    bad = client.post(f"/api/projects/{project_id}/price-reference", json={"label": "X", "year": 1800})
+    assert bad.status_code == 422

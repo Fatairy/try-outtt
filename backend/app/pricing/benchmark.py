@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from ..rules.r02 import UNIT_ALIASES
-from ..rules.similarity import normalize_text, number_signature
+from ..rules.similarity import normalize_text
 from ..schemas import Item
 from . import catalogue
 
@@ -48,6 +48,20 @@ STOPWORDS = {
     "aus", "zum", "zur", "im", "in", "an", "am", "ca", "sowie", "je", "pro", "alle", "aller", "liefern", "lieferung",
 }
 _SUFFIXES = ("ungen", "ung", "en", "er", "es", "e", "n", "s")
+#: Cautious synonyms for different namings of the same material (applied after umlaut folding).
+SYNONYMS = {"bituminoes": "asphalt", "bituminoesen": "asphalt", "bitumin": "asphalt"}
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def number_signature(text: str) -> tuple[str, ...]:
+    """Sorted numbers with decimal comma/point unified and trailing zeros removed (15,0 == 15)."""
+    values = []
+    for raw in _NUMBER.findall(text):
+        value = raw.replace(",", ".")
+        if "." in value:
+            value = value.rstrip("0").rstrip(".")
+        values.append(value.lstrip("0") or "0")
+    return tuple(sorted(values))
 
 
 def _unit(raw: str | None) -> str | None:
@@ -57,7 +71,7 @@ def _unit(raw: str | None) -> str | None:
 
 def _words(text: str) -> list[str]:
     folded = re.sub(r"[-/]", " ", text.casefold().translate(_UMLAUTS))
-    words = [ABBREVIATIONS.get(word, word) for word in _WORD.findall(folded)]
+    words = [SYNONYMS.get(word, ABBREVIATIONS.get(word, word)) for word in _WORD.findall(folded)]
     return [word for word in words if word not in STOPWORDS and len(word) >= 3]
 
 
@@ -113,6 +127,9 @@ class BenchmarkRow:
     unit: str
     price: Decimal
     status: str
+    supplier: str | None = None
+    effective_date: str | None = None
+    region: str | None = None
 
 
 @dataclass
@@ -156,8 +173,9 @@ def load_pool() -> tuple[list[BenchmarkRow], dict[str, set[str]]]:
     with catalogue.connect() as connection:
         connection.row_factory = sqlite3.Row
         rows = connection.execute(
-            "SELECT observation_id, source_id, locator, specification, unit, price, review_status, "
-            "source_review_status FROM price_observation WHERE cost_basis = 'installed_selling_rate'"
+            "SELECT observation_id, source_id, supplier, locator, specification, unit, price, review_status, "
+            "source_review_status, effective_date, region FROM price_observation "
+            "WHERE cost_basis = 'installed_selling_rate'"
         ).fetchall()
     for row in rows:
         text = (row["specification"] or "").strip()
@@ -173,7 +191,12 @@ def load_pool() -> tuple[list[BenchmarkRow], dict[str, set[str]]]:
             continue
         if not price.is_finite() or price < 0:
             continue
-        pool.append(BenchmarkRow(row["observation_id"], row["source_id"], row["locator"], text, unit, price, status))
+        pool.append(
+            BenchmarkRow(
+                row["observation_id"], row["source_id"], row["locator"], text, unit, price, status,
+                supplier=row["supplier"], effective_date=row["effective_date"], region=row["region"],
+            )
+        )
     return pool, texts
 
 

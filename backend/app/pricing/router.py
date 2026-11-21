@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 import uuid
 
 from fastapi import APIRouter, FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from .. import service
 from . import storage
+from decimal import Decimal
+
+from ..rules.similarity import normalize_text
 from ..schemas import BoQNode, Item
 from .contracts import CostRecipe, CostRecipeSet, Estimate, EstimateRequest, PriceObservation
 from .engine import calculate_estimate, input_hash
@@ -199,3 +203,82 @@ def setup(app: FastAPI) -> None:
 
 
 __all__ = ["router", "setup", "CostRecipe"]
+
+
+# ---------------------------------------------------------------- F4.1 own price references
+
+
+class PriceReferenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=2, max_length=80)
+    year: StrictInt = Field(ge=1990, le=2100)
+
+
+class PriceReferenceResult(BaseModel):
+    source_id: str
+    added: int
+    unchanged: int
+    skipped_without_price_or_text: int
+
+
+@router.post("/projects/{project_id}/price-reference", response_model=PriceReferenceResult)
+def add_price_reference(project_id: str, body: PriceReferenceRequest) -> PriceReferenceResult:
+    """F4.1: stores the priced items of an uploaded BoQ as comparison prices (text, unit, EP, project, year)."""
+    from . import catalogue as store
+
+    result = _project(project_id)
+    get_catalogue()
+    label = " ".join(body.label.split())
+    source_id = "REF:" + hashlib.sha256(f"{label}|{body.year}".encode()).hexdigest()[:12]
+    source = store.PriceSource(
+        source_id=source_id,
+        supplier=f"{label} ({body.year})",
+        locator=result.project.filename,
+        effective_date=None,
+        kind="user_price_reference",
+        terms="Vom Nutzer übernommenes, bepreistes LV (eigene Daten)",
+    )
+    observations, skipped, duplicates = [], 0, 0
+    with store.connect() as connection:
+        existing = {
+            (normalize_text(text or ""), (unit or "").strip().casefold(), str(Decimal(str(price))))
+            for text, unit, price, source in connection.execute(
+                "SELECT specification, unit, price, source_id FROM price_observation "
+                "WHERE cost_basis = 'installed_selling_rate' AND price IS NOT NULL"
+            ).fetchall()
+            if source != source_id
+        }
+    for item in result.items:
+        text = item.short_text.strip()
+        if item.unit_price is None or item.unit_price < 0 or not text or not (item.unit or "").strip() or not item.in_total:
+            skipped += 1
+            continue
+        key = (normalize_text(text), item.unit.strip().casefold(), str(Decimal(str(item.unit_price))))
+        if key in existing:
+            duplicates += 1  # already in the catalogue from another source: do not count it twice
+            continue
+        observations.append(
+            store.PriceObservation(
+                observation_id=f"{source_id}:{item.oz}",
+                source_id=source_id,
+                supplier=f"{label} ({body.year})",
+                locator=f"OZ {item.oz}",
+                cost_basis=store.CostBasis.installed_selling_rate,
+                specification=text,
+                price=str(item.unit_price),
+                unit=item.unit,
+                material_family="user_reference",
+                material_key=f"{source_id}|{item.oz}",
+                tax_basis=store.TaxBasis.net,
+                review_status=store.ReviewStatus.ready,
+                source_review_status="ready",
+                review_reasons=[f"user_reference_year_{body.year}"],
+            )
+        )
+    if not observations and not duplicates:
+        raise HTTPException(status_code=422, detail="Dieses LV enthält keine bepreisten Positionen mit Text und Einheit.")
+    added, unchanged = store.upsert_observations(observations, source) if observations else (0, 0)
+    unchanged += duplicates
+    logger.info("price_reference_added project=%s rows=%d skipped=%d", project_id, added, skipped)
+    return PriceReferenceResult(source_id=source_id, added=added, unchanged=unchanged, skipped_without_price_or_text=skipped)
