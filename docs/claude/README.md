@@ -55,6 +55,7 @@ Upload-test addition (21 November 2026): [XML/Excel test guide](../upload_test_d
 | [0007](adr/0007-similarity-number-signature-buckets.md) | Number-signature buckets for similarity; bounded pair generation |
 | [0008](adr/0008-excel-import-mapping.md) | Excel import: stateless preview and re-send, hierarchy from OZ prefixes, eight accepted defaults |
 | [0008-gaeb90](adr/0008-gaeb90-import.md) | GAEB 90 import (D83/D84/D86): verified record layout, encoding heuristic, rule applicability for D84, R07 clusters, paginated findings list |
+| [0012](adr/0012-pricing-sprint-priority.md) | Pricing sprint before milestone 4; frozen contracts and evidence rules |
 
 ## History
 
