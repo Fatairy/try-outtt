@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 from ..schemas import BoQDocument, Finding
-from . import r01, r02, r03, r04  # noqa: F401  (registration side effects)
+from . import r01, r02, r03, r04, r05, r06, r07, r08, r09, r10  # noqa: F401  (registration side effects)
 from .registry import registered_rules
 
 

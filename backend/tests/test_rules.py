@@ -4,20 +4,23 @@ Documents built here are small synthetic fixtures; real-file expectations use th
 dataset (see conftest).
 """
 
+import inspect
+import sys
+import time
 from decimal import Decimal
 
 import pytest
-from conftest import NUMMER_001, NUMMER_8209, PROJEKT_004, SAS_501
+from builders import make_document, make_item, numbered_items, run
+from conftest import NUMMER_001, NUMMER_8209, PROJEKT_004, REAL_XML_FILES, SAS_501
 
 from app.rules import registered_rules, run_rules
+from app.rules.common import make_finding
 from app.rules.r03 import usual_step
 from app.schemas import (
     Action,
-    BoQDocument,
     BoQNode,
     Category,
     Finding,
-    ImportLog,
     Item,
     ItemType,
     NodeKind,
@@ -38,60 +41,48 @@ FINDING_FIELDS = {
 }
 
 
-def make_item(
-    oz: str,
-    *,
-    node_id: str | None = "01",
-    quantity: str | None = "1",
-    unit: str | None = "m",
-    unit_price: str | None = None,
-    total_price: str | None = None,
-    in_total: bool = True,
-    item_type: ItemType = ItemType.NORMAL,
-    item_id: str | None = None,
-) -> Item:
-    return Item(
-        id=item_id or f"{node_id}:{oz}:{quantity}:{unit}",
-        node_id=node_id,
-        oz=oz,
-        short_text=f"Kurztext {oz}",
-        quantity=Decimal(quantity) if quantity is not None else None,
-        unit=unit,
-        unit_price=Decimal(unit_price) if unit_price is not None else None,
-        total_price=Decimal(total_price) if total_price is not None else None,
-        in_total=in_total,
-        item_type=item_type,
-    )
-
-
-def make_document(
-    items: list[Item], nodes: list[BoQNode] | None = None, **log: object
-) -> BoQDocument:
-    nodes = (
-        nodes
-        if nodes is not None
-        else [BoQNode(id="01", kind=NodeKind.TITLE, name="Titel", source_quote="Titel")]
-    )
-    return BoQDocument(
-        nodes=nodes,
-        items=items,
-        import_log=ImportLog(item_count=len(items), title_count=len(nodes), **log),
-    )
-
-
-def numbered_items(numbers: list[int], *, width: int = 4, node_id: str = "01") -> list[Item]:
-    return [make_item(f"{node_id}.{number:0{width}d}", node_id=node_id) for number in numbers]
-
-
-def run(document: BoQDocument, check_id: str) -> list[Finding]:
-    return run_rules(document, {check_id})
-
-
 # ------------------------------------------------------------------ registry
 
 
-def test_registry_contains_exactly_r01_to_r04():
-    assert sorted(registered_rules()) == ["R01", "R02", "R03", "R04"]
+ALL_RULES = [f"R{number:02d}" for number in range(1, 11)]
+# Rules that existed before milestone 2; the new rules legitimately add findings on real files.
+FORMAL_RULES = {"R01", "R02", "R03", "R04"}
+
+
+def test_registry_contains_exactly_r01_to_r10():
+    assert sorted(registered_rules()) == ALL_RULES
+
+
+@pytest.mark.parametrize("check_id", ALL_RULES)
+def test_every_rule_has_a_hit_and_a_non_hit_test(check_id):
+    import test_rules_r05_r10
+
+    names = [
+        name
+        for module in (sys.modules[__name__], test_rules_r05_r10)
+        for name, function in inspect.getmembers(module, inspect.isfunction)
+        if function.__module__ == module.__name__
+    ]
+    prefix = f"test_{check_id.lower()}_"
+    assert any(name.startswith(f"{prefix}hits") for name in names), f"{check_id}: Treffer-Test fehlt"
+    assert any(
+        name.startswith(f"{prefix}does_not_hit") for name in names
+    ), f"{check_id}: Nicht-Treffer-Test fehlt"
+
+
+def test_make_finding_category_defaults_to_error_and_can_be_a_risk():
+    item = make_item("01.0001")
+    document = make_document([item])
+    arguments = {
+        "check_id": "R99",
+        "severity": Severity.LOW,
+        "item_numbers": ["01.0001"],
+        "quote": "Kurztext 01.0001",
+        "reasoning": "Test",
+        "items": [item],
+    }
+    assert make_finding(document, **arguments).category is Category.ERROR
+    assert make_finding(document, category=Category.RISK, **arguments).category is Category.RISK
 
 
 def test_unknown_rule_is_rejected():
@@ -467,8 +458,12 @@ def test_findings_are_deterministic(defects_document):
 # ------------------------------------------------------------- real files
 
 
+def formal_findings(document):
+    return [f for f in run_rules(document) if f.check_id in FORMAL_RULES]
+
+
 def test_projekt_004_has_no_formal_findings(real_documents):
-    assert run_rules(real_documents[PROJEKT_004]) == []
+    assert formal_findings(real_documents[PROJEKT_004]) == []
 
 
 @pytest.mark.parametrize("name", [PROJEKT_004, NUMMER_8209, NUMMER_001, SAS_501])
@@ -479,13 +474,71 @@ def test_no_numbering_quantity_or_total_findings_on_real_files(real_documents, n
 
 
 def test_nummer_001_has_exactly_one_low_std_h_finding(real_documents):
-    findings = run_rules(real_documents[NUMMER_001])
+    findings = formal_findings(real_documents[NUMMER_001])
     assert len(findings) == 1
     assert findings[0].check_id == "R02" and findings[0].severity is Severity.LOW
     assert "„Std“" in findings[0].reasoning and "„h“" in findings[0].reasoning
 
 
 def test_sas_501_reports_st_stk_spelling_once(real_documents):
-    findings = run_rules(real_documents[SAS_501])
+    findings = formal_findings(real_documents[SAS_501])
     assert len(findings) == 1
     assert "„St“" in findings[0].reasoning and "„Stk“" in findings[0].reasoning
+
+
+@pytest.mark.parametrize("name", REAL_XML_FILES)
+def test_every_finding_on_real_files_quotes_literal_text(real_documents, name):
+    document = real_documents[name]
+    items = {item.id: item for item in document.items}
+    node_quotes = [node.source_quote or node.name for node in document.nodes]
+    findings = run_rules(document)
+    assert findings, "every real file produces at least one finding in milestone 2"
+    for finding in findings:
+        assert finding.quote
+        item_texts = [
+            text
+            for item_id in finding.item_ids
+            for text in (items[item_id].short_text, items[item_id].long_text, items[item_id].oz)
+        ]
+        assert any(finding.quote in text for text in item_texts + node_quotes), finding.check_id
+
+
+def synthetic_large_document(count: int = 2000):
+    """2,000 items built in code. 100 texts repeat about 20 times each with varying units,
+    quantities and prices, so that R07, R08 and R09 have real comparison work to do."""
+    trades = ["Rohr", "Kabel", "Dämmung", "Putz", "Anstrich", "Fliese", "Estrich", "Pumpe"]
+    units = ["m", "St", "kg"]
+    items = []
+    for index in range(count):
+        text_id = index % 100
+        trade = trades[text_id % len(trades)]
+        quantity = Decimal(1 + (index * 7) % 40)
+        price = Decimal(5 + (index * 11) % 90)
+        if index % 97 == 0:
+            price *= 40  # a clear unit-price outlier now and then
+        items.append(
+            make_item(
+                f"{index // 100 + 1:02d}.{index % 100 + 1:04d}",
+                node_id="01",
+                short_text=f"Synthetisch {trade} Typ {20 + text_id} liefern und montieren",
+                long_text=f"Synthetischer Langtext zu {trade} Typ {20 + text_id}, Ausführung "
+                "nach Vorgabe der Zeichnung.",
+                unit=units[(index // 100) % len(units)],
+                quantity=str(quantity),
+                unit_price=str(price),
+                total_price=str(quantity * price),
+            )
+        )
+    total = sum((item.total_price for item in items), Decimal("0"))
+    return make_document(items, total_status="priced", total_amount=total)
+
+
+def test_all_rules_run_on_2000_synthetic_items_in_under_5_seconds():
+    document = synthetic_large_document()
+    assert len(document.items) == 2000
+    started = time.perf_counter()
+    findings = run_rules(document)
+    elapsed = time.perf_counter() - started
+    assert elapsed < 5, f"{elapsed:.2f} s"
+    # The document really exercises the comparison rules.
+    assert {"R07", "R08", "R09"} <= {finding.check_id for finding in findings}

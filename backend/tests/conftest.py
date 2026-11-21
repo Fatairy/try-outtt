@@ -69,6 +69,16 @@ def priced_bytes() -> bytes:
 
 
 @pytest.fixture(scope="session")
+def r09_r10_bytes() -> bytes:
+    return (FIXTURES / "synthetic_r09_r10_x84.xml").read_bytes()
+
+
+@pytest.fixture(scope="session")
+def r09_r10_document(r09_r10_bytes) -> BoQDocument:
+    return parse_gaeb_xml(r09_r10_bytes, "synthetic_r09_r10_x84.xml")
+
+
+@pytest.fixture(scope="session")
 def defects_document(defects_bytes) -> BoQDocument:
     return parse_gaeb_xml(defects_bytes, "synthetic_defects_x83.xml")
 

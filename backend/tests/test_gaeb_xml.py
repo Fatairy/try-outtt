@@ -351,3 +351,29 @@ def test_truncated_real_file_raises_german_error(real_file):
     with pytest.raises(ImportError_) as raised:
         parse_gaeb_xml(truncated, PROJEKT_004)
     assert_german_error(raised.value)
+
+
+# ------------------------------------------------------------ lump sum (R10)
+
+# Items with <LumpSumItem>Yes</LumpSumItem>, counted from the supplied files.
+EXPECTED_LUMP_SUMS = {PROJEKT_004: 6, NUMMER_8209: 14, NUMMER_001: 5, SAS_501: 0}
+
+
+@pytest.mark.parametrize("name", EXPECTED_LUMP_SUMS)
+def test_real_files_lump_sum_counts(real_documents, name):
+    document = real_documents[name]
+    assert sum(item.lump_sum for item in document.items) == EXPECTED_LUMP_SUMS[name]
+
+
+def test_lump_sum_item_yes_sets_the_flag_and_other_items_stay_false():
+    body = category_xml(
+        "01",
+        itemlist(
+            item_xml("0001", extra="<LumpSumItem>Yes</LumpSumItem>"),
+            item_xml("0002", extra="<LumpSumItem> yes </LumpSumItem>"),
+            item_xml("0003", extra="<LumpSumItem>No</LumpSumItem>"),
+            item_xml("0004"),
+        ),
+    )
+    document = parse_gaeb_xml(minimal_xml(body), "lump.x83")
+    assert [item.lump_sum for item in document.items] == [True, True, False, False]

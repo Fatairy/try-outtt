@@ -62,6 +62,7 @@ class Item(BaseModel):
     total_price: Decimal | None = None
     item_type: ItemType = ItemType.NORMAL
     in_total: bool = True
+    lump_sum: bool = False
     source_id: str | None = None
     source_line: int | None = None
     source_quote: str = ""

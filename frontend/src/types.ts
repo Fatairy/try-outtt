@@ -26,6 +26,7 @@ export interface Item {
   total_price: Decimal | null;
   item_type: ItemType;
   in_total: boolean;
+  lump_sum?: boolean;
   source_id: string | null;
   source_line: number | null;
 }

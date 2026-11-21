@@ -56,6 +56,19 @@ describe("App", () => {
     expect(screen.queryAllByRole("article")).toHaveLength(0);
   });
 
+  it("names the rule range R01–R10 in the header and while importing", async () => {
+    let resolveUpload: (response: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (resolveUpload = resolve)));
+    render(<App />);
+    expect(screen.getByText("Lokal · Regeln R01–R10")).toBeInTheDocument();
+    await upload("langsam.x83");
+    expect(
+      await screen.findByText("Das LV wird eingelesen; anschließend laufen R01–R10 automatisch."),
+    ).toBeInTheDocument();
+    resolveUpload(jsonResponse(syntheticResult));
+    await screen.findByText("synthetisch.x83");
+  });
+
   it("uploads the file as multipart form data to /api/projects", async () => {
     await importSyntheticResult();
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -172,7 +185,7 @@ describe("App", () => {
     render(<App />);
     await upload("leer.x83");
     expect(
-      await screen.findByText("Keine formalen Auffälligkeiten durch R01–R04 gefunden."),
+      await screen.findByText("Keine formalen Auffälligkeiten durch R01–R10 gefunden."),
     ).toBeInTheDocument();
   });
 

@@ -1,7 +1,7 @@
 import hashlib
 from decimal import Decimal, ROUND_HALF_UP
 
-from ..schemas import Action, BoQDocument, Finding, Item, Severity
+from ..schemas import Action, BoQDocument, Category, Finding, Item, Severity
 
 
 def item_quote(item: Item) -> str:
@@ -18,6 +18,7 @@ def make_finding(
     reasoning: str,
     items: list[Item] | None = None,
     action: Action = Action.BIDDER_QUESTION,
+    category: Category = Category.ERROR,
 ) -> Finding:
     items = items or []
     identity = "|".join([check_id, *item_numbers, quote, reasoning, *[item.id for item in items]])
@@ -36,7 +37,7 @@ def make_finding(
     return Finding(
         id=finding_id,
         check_id=check_id,
-        category="error",
+        category=category,
         severity=severity,
         item_numbers=item_numbers,
         item_ids=[item.id for item in items],

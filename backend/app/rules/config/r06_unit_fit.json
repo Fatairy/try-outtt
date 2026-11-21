@@ -1,0 +1,16 @@
+[
+  {
+    "trade": "Beton- und Stahlbetonarbeiten",
+    "keywords": ["betonstahl", "bewehrungsstahl", "baustahlmatte", "bewehrung"],
+    "exclude_keywords": [],
+    "forbidden_units": ["m³", "m²"],
+    "expected": "Betonstahl wird nach Gewicht (t oder kg) abgerechnet"
+  },
+  {
+    "trade": "Beton- und Stahlbetonarbeiten",
+    "keywords": ["ortbeton", "beton c", "stahlbeton c"],
+    "exclude_keywords": ["sauberkeitsschicht", "pflaster", "bord", "fertigteil", "platte", "estrich"],
+    "forbidden_units": ["m²"],
+    "expected": "Beton wird in der Regel nach Volumen (m³) abgerechnet"
+  }
+]

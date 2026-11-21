@@ -1,6 +1,6 @@
 # Challenge A: BoQ analysis assistant
 
-Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GAEB DA XML format, checks them with a formal rule set (R01-R04) and lists the findings in the browser. User interface and messages are German. Milestone 1 covers: upload (X81/X83/X84/X86) -> common data model -> rules R01-R04 -> findings list with filters and jump to the quoted text.
+Web app that imports German bills of quantities (Leistungsverzeichnis, LV) in GAEB DA XML format, checks them with a formal rule set (R01-R10) and lists the findings in the browser. User interface and messages are German. Milestone 1 covers: upload (X81/X83/X84/X86) -> common data model -> rules R01-R04 -> findings list with filters and jump to the quoted text. Milestone 2 completes the rules R05-R10 and adds the evaluation against approved labels.
 
 ## Quick start
 
@@ -10,6 +10,7 @@ Requirements: [uv](https://docs.astral.sh/uv/) (Python 3.11+) and Node.js with n
 make install     # uv sync + npm --prefix frontend install
 make dev         # backend on :8000, UI on http://127.0.0.1:5173 (proxies /api to the backend)
 make test        # backend tests (pytest) and frontend tests (vitest)
+make evaluate    # rule findings against the approved labels of the reviewed subset
 ```
 
 `make` is not installed on every machine (for example on Windows). The same steps without make:
@@ -21,6 +22,7 @@ uv run python scripts/dev.py            # starts backend and frontend, Ctrl+C st
 uv run python -m pytest                 # backend tests
 npm --prefix frontend test              # frontend tests
 npm --prefix frontend run build         # type check and production build
+uv run python scripts/evaluate.py       # evaluation, same as make evaluate
 ```
 
 `python -m pytest` and `python -m uvicorn` are used on purpose: some Windows policies block the generated `pytest.exe` and `uvicorn.exe` launchers.
@@ -45,9 +47,36 @@ Open http://127.0.0.1:5173, choose a GAEB XML file and press "Importieren und pr
 
 Faulty files return 422 with a German message (413 if too large); a rule that fails is reported as an import warning and the other results stay visible.
 
-## Rules in this milestone
+## Regeln R01–R10
 
-R01 quantity missing/zero/negative; R02 unit missing/unknown/inconsistent spelling; R03 duplicate item number and gaps or deviations from the usual numbering step per title; R04 item total vs. quantity x unit price and title total vs. sum of its items (Bedarfspositionen ohne Gesamtbetrag are left out of the sum). See `docs/check_catalouge.md`.
+R01 bis R04 (Milestone 1): R01 Menge fehlt, null oder negativ; R02 Einheit fehlt, unbekannt oder uneinheitlich geschrieben; R03 doppelte Ordnungszahl sowie Lücken und Abweichungen von der üblichen Schrittweite je Titel; R04 Positions-GP gegen Menge × EP und Titel-GP gegen die Summe der Positionen (Bedarfspositionen ohne Gesamtbetrag zählen nicht mit).
+
+R05 bis R10 (Milestone 2), jede Regel eine eigene Funktion in `backend/app/rules/rNN.py` mit Eintrag in der Registry:
+
+| Regel | Prüfung | Schwelle (Konstante im Modul) |
+| --- | --- | --- |
+| R05 Langtext | Langtext fehlt (mittel) oder ist auffällig kurz (niedrig). Stundenlohn- und „wie vor“-Positionen sind nicht ausgenommen. | `R05_MIN_LONG_TEXT_CHARS = 25` Zeichen (r05.py) |
+| R06 Einheit zur Leistung | Die Einheit passt nicht zur Leistung, z. B. Betonstahl in m³/m² oder Ortbeton in m². | Schlagwortliste in `backend/app/rules/config/r06_unit_fit.json` |
+| R07 Dublette | Nahezu gleicher Text mit anderer Einheit (mittel) oder anderer Menge (niedrig), im ganzen LV. | `DUPLICATE_RATIO = 0.95` (similarity.py) |
+| R08 Mengenausreißer | Menge weicht um Faktor 10 oder mehr vom Median ähnlicher Positionen ab. | `R08_FACTOR = 10`, `R08_MIN_COMPARISON = 2` (r08.py) |
+| R09 Einheitspreis | EP null oder negativ (hoch) oder Ausreißer um Faktor 10 gegen ähnliche Positionen (mittel). Ohne EP (unbepreiste X83) gibt es keinen Befund: ein fehlender Preis ist unbekannt, nicht null. | `R09_FACTOR = 10`, `R09_MIN_COMPARISON = 2` (r09.py) |
+| R10 Pauschale | Pauschalposition (`LumpSumItem` = Yes oder Menge 1 in psch/pauschal) mit mindestens 5 % Wertanteil am LV-Gesamtbetrag; Kategorie Risiko, ab 20 % hoch. Nur bei vollständig bepreistem LV. | `R10_SHARE_THRESHOLD_PERCENT = 5`, `R10_HIGH_SHARE_PERCENT = 20` (r10.py) |
+
+„Ähnlich“ (R07, R08, R09) heißt: gleiche Zahlen im Text (so sind DN 100 und DN 150 keine Dubletten), gleiche Einheit und ein Kurztext mit mindestens 90 % Übereinstimmung (`SIMILAR_SHORT_TEXT_RATIO = 0.9`). Der Vergleichswert ist der Median der ähnlichen Gruppe; er wird im Code berechnet. Alle Zahlen stammen aus der hochgeladenen Datei.
+
+**R06 ohne Codeänderung erweitern:** Die Datei `backend/app/rules/config/r06_unit_fit.json` ist eine Liste von Einträgen mit `trade`, `keywords`, `exclude_keywords`, `forbidden_units` und `expected` (deutscher Text für die Begründung). Einen Eintrag ergänzen, Backend neu starten, fertig. Eine fehlende oder fehlerhafte Datei lässt nur R06 ausfallen; das LV und die übrigen Ergebnisse bleiben sichtbar, der Import zeigt eine Warnung.
+
+R09 und R10 zeigen auf den mitgelieferten X83-Dateien keine Befunde (unbepreist). Getestet werden sie mit der klar als synthetisch markierten Datei `backend/tests/fixtures/synthetic_r09_r10_x84.xml`.
+
+## Auswertung (`make evaluate`)
+
+`make evaluate` (oder `uv run python scripts/evaluate.py`) wertet die Regelbefunde gegen `data/ground_truth.json` aus. Gewertet werden nur freigegebene Labels (`review_status = approved`, Ergebnis `issue_present` oder `issue_absent`) der geprüften Teilmenge `data/evaluation/subset_manifest.json`. Unsichere, nicht anwendbare und offene Labels werden gezählt, aber nicht gewertet; nicht geprüfte Positionen gelten nicht als fehlerfrei. Die Quellen werden über ihren SHA-256 geprüft. Die GAEB-90-Dateien (D86) sind noch nicht einlesbar und liegen außerhalb der messbaren Abdeckung.
+
+**Stand: Genauigkeit nicht gemessen.** Es gibt 91 ausgewählte Positionen und 0 freigegebene Labels (kein Prüfer benannt). Erst wenn ein Fachprüfer Labels freigibt und `evaluation_ready` gesetzt ist, gibt das Skript Gefunden, Verpasst und Fälschlich gemeldet aus, und zwar nur innerhalb der geprüften Abdeckung. Recall ohne Positive und Precision ohne bewertete Befunde sind nicht definiert und werden nie als 100 % angezeigt.
+
+## Team-Übergabe für Claude
+
+`docs/claude/README.md` ist der Einstieg für die Claude-Sitzung eines Teammitglieds: aktueller Stand, Entscheidungen (ADRs), Plan und Änderungsprotokoll.
 
 ## Read first
 

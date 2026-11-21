@@ -158,3 +158,24 @@ export const syntheticResult: AnalysisResult = {
     }),
   ],
 };
+
+// Synthetic findings of the milestone-2 rules, kept apart from `syntheticResult` so that the
+// counts in the older tests stay valid. They refer to items of `syntheticResult`.
+export const syntheticDuplicateFinding: Finding = finding({
+  id: "f6",
+  check_id: "R07",
+  severity: "low",
+  item_ids: ["02.0010", "02.0030"],
+  item_numbers: ["02.0010", "02.0030"],
+  quote: "Rohr DN 800",
+});
+
+export const syntheticLumpSumFinding: Finding = finding({
+  id: "f7",
+  check_id: "R10",
+  severity: "high",
+  item_ids: ["01.0010"],
+  quote: "Baustelle einrichten",
+  category: "risk",
+  value_share: "53.05",
+});

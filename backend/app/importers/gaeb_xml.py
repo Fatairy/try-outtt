@@ -421,6 +421,12 @@ def _parse_item(
     else:
         item_type = ItemType.NORMAL
 
+    lump_sum_element = _child(element, "LumpSumItem")
+    lump_sum = (
+        lump_sum_element is not None
+        and (lump_sum_element.text or "").strip().casefold() == "yes"
+    )
+
     return Item(
         id=context.unique_item_id(oz),
         node_id=node.id if node is not None else None,
@@ -433,6 +439,7 @@ def _parse_item(
         total_price=total_price,
         item_type=item_type,
         in_total=provision != _EXCLUDED_FROM_TOTAL,
+        lump_sum=lump_sum,
         source_id=element.get("ID"),
         source_line=context.line_of(element),
         source_quote=short_text,

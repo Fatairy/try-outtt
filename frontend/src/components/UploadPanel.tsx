@@ -40,7 +40,7 @@ export function UploadPanel({ busy, onUpload }: Props) {
       {busy && (
         <div className="progress" role="status">
           <span className="progress-bar" />
-          Das LV wird eingelesen; anschließend laufen R01–R04 automatisch.
+          Das LV wird eingelesen; anschließend laufen R01–R10 automatisch.
         </div>
       )}
     </form>

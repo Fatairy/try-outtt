@@ -7,6 +7,12 @@ const checkNames: Record<string, string> = {
   R02: "Einheit prüfen",
   R03: "Ordnungszahl prüfen",
   R04: "Rechen- und Titelsummen prüfen",
+  R05: "Langtext prüfen",
+  R06: "Einheit zur Leistung prüfen",
+  R07: "Dublette prüfen",
+  R08: "Mengenausreißer prüfen",
+  R09: "Einheitspreis prüfen",
+  R10: "Pauschale mit hohem Wertanteil",
 };
 
 const actionLabels = {
@@ -127,14 +133,14 @@ export function FindingsPanel({ findings, nodes, items, onJump }: Props) {
       <div className="section-heading compact">
         <div>
           <span className="step-label">Schritt 3 · Formale Prüfung</span>
-          <h2 id="findings-title">Prüfungsergebnisse nach R01–R04</h2>
+          <h2 id="findings-title">Prüfungsergebnisse nach R01–R10</h2>
         </div>
-        <span className="rule-badges">R01 · R02 · R03 · R04</span>
+        <span className="rule-badges">R01 · R02 · R03 · R04 · R05 · R06 · R07 · R08 · R09 · R10</span>
       </div>
 
       {findings.length === 0 ? (
         <div className="empty-state success-state">
-          <strong>Keine formalen Auffälligkeiten durch R01–R04 gefunden.</strong>
+          <strong>Keine formalen Auffälligkeiten durch R01–R10 gefunden.</strong>
           <p>Dies ist keine fachliche Freigabe des Leistungsverzeichnisses.</p>
         </div>
       ) : (

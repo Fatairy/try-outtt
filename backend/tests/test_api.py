@@ -20,7 +20,10 @@ def test_health(client):
     assert response.json() == {"status": "ok"}
 
 
-def test_upload_projekt_004_returns_items_and_no_findings(client, real_file):
+FORMAL_RULES = {"R01", "R02", "R03", "R04"}
+
+
+def test_upload_projekt_004_returns_items_and_only_short_long_text_findings(client, real_file):
     data = real_file(PROJEKT_004).read_bytes()
     started = time.perf_counter()
     response = upload(client, PROJEKT_004, data)
@@ -29,7 +32,10 @@ def test_upload_projekt_004_returns_items_and_no_findings(client, real_file):
     body = AnalysisResult.model_validate(response.json())
     assert len(body.items) == 50
     assert len(body.nodes) == 4
-    assert body.findings == []
+    # No formal finding (R01-R04); R05 flags the very short long texts. The file is unpriced,
+    # so the price rules R09 and R10 stay silent.
+    assert [f for f in body.findings if f.check_id in FORMAL_RULES] == []
+    assert {f.check_id for f in body.findings} == {"R05"}
     log = body.project.import_log
     assert (log.title_count, log.item_count) == (4, 50)
     assert log.total_status == "unpriced" and log.total_amount is None
@@ -43,7 +49,7 @@ def test_upload_projekt_004_returns_items_and_no_findings(client, real_file):
 def test_upload_nummer_001_reports_one_low_std_h_finding(client, real_file):
     response = upload(client, NUMMER_001, real_file(NUMMER_001).read_bytes())
     assert response.status_code == 200
-    findings = response.json()["findings"]
+    findings = [f for f in response.json()["findings"] if f["check_id"] in FORMAL_RULES]
     assert [(f["check_id"], f["severity"], f["source"]) for f in findings] == [
         ("R02", "low", "rule")
     ]
@@ -73,12 +79,32 @@ def test_upload_synthetic_priced_returns_r04_and_total(client, priced_bytes):
     response = upload(client, "synthetic_priced_x84.xml", priced_bytes)
     assert response.status_code == 200
     body = response.json()
-    assert {f["check_id"] for f in body["findings"]} == {"R04"}
-    assert len(body["findings"]) == 3
+    # The fixture texts differ only in one letter, so R07 also reports them (low).
+    assert {f["check_id"] for f in body["findings"]} == {"R04", "R07"}
+    r04 = [f for f in body["findings"] if f["check_id"] == "R04"]
+    assert len(r04) == 3
     assert body["project"]["import_log"]["total_status"] == "priced"
     assert Decimal(body["project"]["import_log"]["total_amount"]) == Decimal("252.50")
-    shares = [Decimal(f["value_share"]) for f in body["findings"] if f["value_share"]]
+    shares = [Decimal(f["value_share"]) for f in r04 if f["value_share"]]
     assert shares and all(share > 0 for share in shares)
+
+
+def test_upload_synthetic_price_fixture_returns_r09_and_the_r10_risk(client, r09_r10_bytes):
+    response = upload(client, "synthetic_r09_r10_x84.xml", r09_r10_bytes)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["project"]["import_log"]["total_status"] == "priced"
+    by_check: dict[str, list[dict]] = {}
+    for finding in body["findings"]:
+        by_check.setdefault(finding["check_id"], []).append(finding)
+    assert sorted(by_check) == ["R09", "R10"]
+    assert sorted(f["severity"] for f in by_check["R09"]) == ["high", "medium"]
+    (lump_sum,) = by_check["R10"]
+    assert lump_sum["category"] == "risk" and lump_sum["severity"] == "high"
+    assert Decimal(lump_sum["value_share"]) == Decimal("53.05")
+    assert {f["category"] for f in by_check["R09"]} == {"error"}
+    assert all(item["lump_sum"] in (True, False) for item in body["items"])
+    assert sum(item["lump_sum"] for item in body["items"]) == 2
 
 
 def test_get_returns_same_result_as_upload(client, defects_bytes):

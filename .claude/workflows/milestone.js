@@ -27,6 +27,16 @@ const GOAL = MILESTONES[N]
 const BRANCH = args?.branch || 'main'
 const MAX_FIX_ROUNDS = 3
 
+// ---------- Token accounting ----------
+// budget.spent() = output tokens of this turn (shared counter). Deltas around each stage give the
+// output tokens per stage. Input/total tokens per agent are only visible in the completion
+// notification; the main session reports that figure after the run.
+const TOK = { plan: 0, build: 0, verify: 0, release: 0 }
+const spentNow = () => { try { return budget.spent() } catch (e) { return 0 } }
+const track = async (k, fn) => { const s0 = spentNow(); try { return await fn() } finally { TOK[k] += spentNow() - s0 } }
+const tokens = () => ({ ...TOK, total: TOK.plan + TOK.build + TOK.verify + TOK.release })
+const tokLine = () => { const t = tokens(); return `output tokens: plan ${t.plan}, build ${t.build}, verify ${t.verify}, release ${t.release}, total ${t.total}` }
+
 // ---------- Source requirements (replaces the .pages package) ----------
 const REQ_DOC = 'Challenge_A_Requirements_Condensed_EN.md'
 const REQUIREMENTS = `SOURCE REQUIREMENTS: ${REQ_DOC} (repo root) is the original challenge text in Markdown. Navigate it by heading; read only the sections this milestone needs:
@@ -42,7 +52,7 @@ Precedence on conflict: CLAUDE.md > docs/requirements.md > ${REQ_DOC}.`
 // ---------- Dataset (described by DatasetReadme.md) ----------
 const DATA_DIR = 'Dataset/Challenge A Dataset'
 const DATASET = `DATASET FACTS (source: DatasetReadme.md at the repo root; read it before any data work):
-- The original 44 files live flat in "${DATA_DIR}/" (NOT "Challenge A Dataset/" at the root as older docs say). Never modify them; never commit them (Dataset/ is git-ignored).
+- The original 44 files live flat in "${DATA_DIR}/" or, on some machines, in "Challenge A Dataset/" at the repo root; use whichever exists (the code accepts both). Never modify them; never commit them (Dataset/ is git-ignored).
 - 4 XML BoQs (X83, unpriced, 753 Item nodes total; extension case varies: .X83 and .x83):
   GAEB-[PROJEKT_004].X83 (50 items, first import/demo), 8209.003_Leistungsverzeichnis_leer.X83 (159),
   [NUMMER_001]_leer.X83 (248), 501-24-01_GAEB-XML_sas.x83 (296, uses a DIFFERENT namespace -> namespace-independent parsing is mandatory).
@@ -51,7 +61,7 @@ const DATASET = `DATASET FACTS (source: DatasetReadme.md at the repo root; read 
 - data/ (ground_truth.json, evaluation subset) may not exist in this checkout; if missing, report "no labels available, accuracy not measured".`
 
 // ---------- Environment ----------
-const ENV = `ENVIRONMENT: Windows 11, shells available: PowerShell and Git Bash. GNU make is NOT installed.
+const ENV = args?.env ? `ENVIRONMENT: ${args.env}` : `ENVIRONMENT: Windows 11, shells available: PowerShell and Git Bash. GNU make is NOT installed.
 Python via \`uv\` (uv sync / uv run), Node 24 + npm. CLAUDE.md requires \`make dev\`: provide a Makefile AND a cross-platform equivalent
 that works without make (e.g. \`uv run python scripts/dev.py\` starting backend + frontend); document both in README.md.`
 
@@ -66,7 +76,7 @@ const SKILLS = {
   review:  ['requesting-code-review/SKILL.md', 'requesting-code-review/code-reviewer.md'],
   release: ['finishing-a-development-branch/SKILL.md', 'verification-before-completion/SKILL.md'],
 }
-const skills = stage => `SUPERPOWERS SKILLS (binding process for this stage): first Read these files and follow them:
+const skills = stage => `SUPERPOWERS SKILLS (binding process for this stage): first Read these files and follow them (if a file does not exist on this machine, skip it silently and follow the CLAUDE.md way of working instead):
 ${SKILLS[stage].map(f => `- ${SP}/${f}`).join('\n')}
 You run unattended inside a workflow: where a skill says to ask "your human partner", wait for input, write files to docs/, or offer options, do NOT block. Make the conservative choice, return results in the required JSON schema, and record the choice in your notes/output.`
 
@@ -163,7 +173,7 @@ const fmtPlan = p => [
 // ---------- 1. PLAN ----------
 // Prompt is independent of approved/feedback so a resumed run hits the cache.
 phase('Plan')
-let plan = await agent(
+let plan = await track('plan', () => agent(
   `You are the PLANNER for milestone ${N} of the BoQ assistant: ${GOAL}
 
 ${skills('plan')}
@@ -185,20 +195,20 @@ Gate: run \`git log --oneline\`. If milestone ${N} > 1 and there is no "Mileston
 Put any unclear construction-side point into open_questions instead of assuming. Plan nothing outside docs/requirements.md.
 Keep the plan tight: small, ordered tasks with exact file paths and acceptance criteria. Include backend pytest, frontend vitest/build, and a trial run that starts the app and uploads a real dataset file.`,
   { label: 'planner', phase: 'Plan', schema: PLAN, ...M.planner },
-)
+))
 
-if (plan.blocked) return { status: 'blocked', milestone: N, reason: plan.blocked_reason, plan }
+if (plan.blocked) return { status: 'blocked', milestone: N, reason: plan.blocked_reason, plan, tokens: tokens() }
 
 if (args?.approved && args?.feedback) {
-  plan = await agent(
+  plan = await track('plan', () => agent(
     `You are the PLANNER. ${skills('plan')}\nRevise this plan for milestone ${N} according to the user's feedback. Change only what the feedback requires.\n\nFEEDBACK:\n${args.feedback}\n\nPLAN:\n${JSON.stringify(plan)}`,
     { label: 'planner:revise', phase: 'Plan', schema: PLAN, ...M.planner },
-  )
+  ))
 }
 
 // CLAUDE.md: present the plan and wait for approval; ask on open construction questions.
 if (!args?.approved || plan.open_questions.length) {
-  return { status: 'awaiting_approval', milestone: N, open_questions: plan.open_questions, plan: fmtPlan(plan) }
+  return { status: 'awaiting_approval', milestone: N, open_questions: plan.open_questions, plan: fmtPlan(plan), tokens: tokens() }
 }
 const PLAN_TEXT = fmtPlan(plan)
 
@@ -235,7 +245,7 @@ Everything else is a nit. Be specific: file, line, concrete fix.`,
 )
 
 phase('Build')
-let dev = await agent(
+let dev = await track('build', () => agent(
   `You are the DEVELOPER. Implement this approved plan completely. Follow CLAUDE.md Fixed rules and the Finding schema.
 ${skills('build')}
 Execute the plan task by task (executing-plans) with strict TDD: for each task write the failing test first, run it and see it fail, then the minimal code, then see it pass. Every rule: one hit + one non-hit test. Before returning status "done", apply verification-before-completion: run the test commands and only claim what their output shows.
@@ -248,21 +258,21 @@ ${PLAN_TEXT}
 
 Look up requirement details in ${REQ_DOC} by F-ID/check ID if the plan is unclear. Do not commit. Do not modify "${DATA_DIR}/" or data/ originals.`,
   { label: 'developer', phase: 'Build', schema: DEV, ...M.devFirst },
-)
+))
 
 let test, review, round = 0
 let openIssues = null
 while (true) {
-  ;[test, review] = await parallel([() => tester(), () => reviewer(openIssues)])
+  ;[test, review] = await track('verify', () => parallel([() => tester(), () => reviewer(openIssues)]))
   if (!test || !review) throw new Error('tester or reviewer did not return')
   log(`Round ${round}: tests ${test.passed ? 'green' : 'red'}, review ${review.approved ? 'approved' : `${review.blocking.length} blocking`}`)
   if (test.passed && review.approved) break
   if (round >= MAX_FIX_ROUNDS) {
-    return { status: 'failed_after_fixes', milestone: N, rounds: round, test, review, note: 'Nothing committed. Inspect and rerun.' }
+    return { status: 'failed_after_fixes', milestone: N, rounds: round, test, review, note: 'Nothing committed. Inspect and rerun.', tokens: tokens() }
   }
   round++
   openIssues = review.approved ? null : review.blocking
-  dev = await agent(
+  dev = await track('build', () => agent(
     `You are the DEVELOPER, fix round ${round} for milestone ${N}. Fix exactly these problems, nothing else. Re-run the affected tests before finishing. Do not commit.
 ${skills('fix')}
 For review issues apply receiving-code-review (verify each claim against the code; if one is technically wrong, do not implement it and explain in notes). For test failures apply systematic-debugging (root cause before fix) and add a regression test first (TDD).
@@ -272,15 +282,24 @@ ${ENV}
 ${test.passed ? '' : `TEST FAILURES:\n${JSON.stringify(test.failures)}\n`}${review.approved ? '' : `BLOCKING REVIEW ISSUES:\n${JSON.stringify(review.blocking)}\n`}
 Plan context (milestone goal): ${GOAL}`,
     { label: `developer:fix${round}`, phase: 'Build', schema: DEV, ...M.devFix },
-  )
+  ))
 }
 
 // ---------- 4. RELEASE ----------
 phase('Release')
-const release = await agent(
+const release = await track('release', () => agent(
   `You are RELEASE. Commit and push milestone ${N}.
 ${skills('release')}
-The integration option is already decided: commit on ${BRANCH} and push (finishing-a-development-branch option "push"); do not offer options, merge other branches or delete anything. Per verification-before-completion, confirm the tester's green result is still valid by running \`uv run pytest\` once before committing; abort (committed=false) if it fails.
+The integration option is already decided: commit on ${BRANCH} and push (finishing-a-development-branch option "push"); do not offer options, merge other branches or delete anything. Per verification-before-completion, confirm the tester's green result is still valid by running \`uv run python -m pytest\` once before committing (after the doc edits); abort (committed=false) if it fails.
+0. Update the team handover docs in docs/claude/ (keep each edit short, English, no BoQ content):
+   a. If docs/claude/plans/milestone-${N}.md does not exist, write it: a title line, "Status: implemented", then the PLAN below verbatim. If it exists, only set its Status line to "implemented".
+   b. If the USER DECISIONS below are not "none" and no docs/claude/adr/*milestone-${N}* file exists, add docs/claude/adr/NNNN-milestone-${N}-decisions.md (next free 4-digit number; sections Context / Decision / Consequences) recording them.
+   c. Prepend an entry to the top of the list in docs/claude/CHANGELOG.md: "## Milestone ${N}: <goal>", then bullets of changed areas (derive them from \`git status --short\`), fix rounds: ${round}, evaluation: <EVALUATION below>, tokens before release: ${tokLine()} (the full total is added by the main session after the run).
+   d. In docs/claude/README.md, update the "Current state" section: milestone ${N} done; next is milestone ${N + 1}.
+   USER DECISIONS: ${args?.feedback || 'none'}
+   EVALUATION: ${test.evaluation_status}
+   PLAN:
+${PLAN_TEXT}
 1. \`git checkout ${BRANCH}\` (create it if missing). \`git add -A\`.
 2. Run \`git diff --cached --name-only\`. ABORT (committed=false) if any staged path is .env (not .env.example), a key/credential file, anything under "Dataset/", "Challenge A Dataset/", .agents/, data/, uploads/, cache/, node_modules/, or a *.sqlite file. Unstage nothing silently; report it.
 3. Commit with message:
@@ -291,7 +310,7 @@ ${plan.summary}
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 4. \`git push -u origin ${BRANCH}\`. Report the short sha. Do not force-push.`,
   { label: 'release', phase: 'Release', schema: RELEASE, ...M.release },
-)
+))
 
 return {
   status: release.pushed ? 'pushed' : 'not_pushed',
@@ -301,4 +320,5 @@ return {
   evaluation_status: test.evaluation_status,
   nits: review.nits,
   dev_notes: dev.notes,
+  tokens: tokens(),
 }

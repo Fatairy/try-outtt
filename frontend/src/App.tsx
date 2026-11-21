@@ -71,7 +71,7 @@ export default function App() {
             <span>LV-Prüfung für Kalkulator:innen</span>
           </div>
         </div>
-        <span className="local-badge">Lokal · Regeln R01–R04</span>
+        <span className="local-badge">Lokal · Regeln R01–R10</span>
       </header>
 
       <main>

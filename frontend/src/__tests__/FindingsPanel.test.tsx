@@ -2,7 +2,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { FindingsPanel } from "../components/FindingsPanel";
-import { syntheticResult } from "./syntheticResult";
+import {
+  syntheticDuplicateFinding,
+  syntheticLumpSumFinding,
+  syntheticResult,
+} from "./syntheticResult";
 
 function renderPanel(overrides: Partial<Parameters<typeof FindingsPanel>[0]> = {}) {
   const onJump = vi.fn();
@@ -112,7 +116,7 @@ describe("FindingsPanel", () => {
   it("shows the empty state when there are no findings", () => {
     renderPanel({ findings: [] });
     expect(
-      screen.getByText("Keine formalen Auffälligkeiten durch R01–R04 gefunden."),
+      screen.getByText("Keine formalen Auffälligkeiten durch R01–R10 gefunden."),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Schwere")).toBeNull();
   });
@@ -133,5 +137,44 @@ describe("FindingsPanel", () => {
     const card = screen.getAllByRole("article").find((c) => c.textContent?.includes("f1"))!;
     await userEvent.click(within(card).getByRole("button", { name: /Position und Textstelle anzeigen/ }));
     expect(onJump).toHaveBeenCalledWith("01.01.0010", "Aushub Boden");
+  });
+
+  it("shows the rule range R01–R10 in the heading and the badges", () => {
+    renderPanel();
+    expect(screen.getByRole("heading", { name: "Prüfungsergebnisse nach R01–R10" })).toBeInTheDocument();
+    expect(screen.getByText("R01 · R02 · R03 · R04 · R05 · R06 · R07 · R08 · R09 · R10")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["R05", "Langtext prüfen"],
+    ["R06", "Einheit zur Leistung prüfen"],
+    ["R07", "Dublette prüfen"],
+    ["R08", "Mengenausreißer prüfen"],
+    ["R09", "Einheitspreis prüfen"],
+    ["R10", "Pauschale mit hohem Wertanteil"],
+  ])("names %s in German", (checkId, name) => {
+    renderPanel({
+      findings: [{ ...syntheticDuplicateFinding, id: "f6", check_id: checkId }],
+    });
+    const card = screen.getByRole("article");
+    expect(within(card).getByText(checkId)).toBeInTheDocument();
+    expect(within(card).getByText(name)).toBeInTheDocument();
+  });
+
+  it("shows the R10 lump sum as a risk with its value share", () => {
+    renderPanel({ findings: [syntheticLumpSumFinding] });
+    const card = screen.getByRole("article");
+    expect(within(card).getByText("Pauschale mit hohem Wertanteil")).toBeInTheDocument();
+    expect(within(card).getByText("Risiko")).toBeInTheDocument();
+    expect(within(card).getByText("53,05 %")).toBeInTheDocument();
+  });
+
+  it("filters the category Risiko down to the R10 finding", async () => {
+    renderPanel({ findings: [syntheticDuplicateFinding, syntheticLumpSumFinding] });
+    expect(shownIds().sort()).toEqual(["f6", "f7"]);
+    await userEvent.selectOptions(screen.getByLabelText("Kategorie"), "Risiko");
+    expect(shownIds()).toEqual(["f7"]);
+    await userEvent.selectOptions(screen.getByLabelText("Kategorie"), "Fehler");
+    expect(shownIds()).toEqual(["f6"]);
   });
 });

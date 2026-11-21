@@ -9,6 +9,7 @@ Benchmark: at the end the application runs without errors in front of
 an audience.
  
 ## Documents and current inputs
+- docs/claude/README.md: START HERE. Team handover: current milestone state, ADRs (docs/claude/adr/), milestone plans (docs/claude/plans/), changelog. Update it when you change direction.
 - docs/requirements.md: extracted requirements F1.1 to F5.4 (26 total).
 - docs/check_catalouge.md: canonical check catalogue, R01-R10, L01-L06, N01-N08.
 - docs/check_catalogue.md: compatibility pointer to the canonical spelling above.
