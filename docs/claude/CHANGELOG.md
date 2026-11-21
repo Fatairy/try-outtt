@@ -2,7 +2,7 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
-## Milestone 2: rules R05-R10 and evaluation against reviewed subset (commit: `git log --grep "Milestone 2"`)
+## Milestone 2: rules R05-R10 and evaluation against reviewed subset (`09374c9`)
 - Rules R05 (Langtext), R06 (Einheit zur Leistung, JSON config `backend/app/rules/config/r06_unit_fit.json`), R07 (Dublette), R08 (Mengenausreißer), R09 (Einheitspreis), R10 (Pauschale, category risk), each in `backend/app/rules/rNN.py` with hit and non-hit tests. Registry now holds R01-R10 ([ADR 0006](adr/0006-rule-registry-and-isolation.md)).
 - `backend/app/rules/similarity.py`: number-signature buckets and bounded pair generation shared by R07-R09 ([ADR 0007](adr/0007-similarity-number-signature-buckets.md)); thresholds and defaults in [ADR 0005](adr/0005-milestone-2-decisions.md).
 - Parser reads `<LumpSumItem>` (`Item.lump_sum`); `make_finding` takes a `category`.
@@ -20,10 +20,11 @@ The milestone workflow prepends one entry per milestone. Manual edits get a shor
 
 - Synthetic priced fixture: R09 high (EP 0,00) and R09 medium (outlier), R10 high with category risk and a value share of 53,05 %.
 - Evaluation status: 91 selected items, 0 approved labels, 41 D86 items outside the measurable coverage, accuracy not measured ("Genauigkeit nicht gemessen").
+- Tokens (total input + output, from the workflow completion reports): 527,180. Planning run 68,124 (1 agent, about 5 min). Build run 459,056 (6 agents: planner revision, developer, tester, reviewer, release; about 38 min; 0 fix rounds). Per-stage output-token tracking starts with milestone 3.
 - Not changed: the original dataset and `data/`. Existing tests that assert exact finding sets were scoped to R01-R04 (or to R04), because the new rules legitimately add findings.
 
 ## Workflow and handover docs (manual)
-- Added `docs/claude/` (this folder): README, ADRs 0001-0005, milestone 2 plan.
+- Added `docs/claude/` (this folder): README, ADRs 0001-0005 (0006-0007 added by milestone 2), milestone 2 plan.
 - `.claude/workflows/milestone.js`: environment can be overridden with `args.env`; the dataset is accepted at `Dataset/Challenge A Dataset/` or `Challenge A Dataset/`; skill files that are missing on a machine are skipped; the release step now updates `docs/claude/` before committing; every run now reports output tokens per stage (plan/build/verify/release).
 - Added `docs/claude/WORKFLOW.md`: full guide to the milestone workflow.
 
