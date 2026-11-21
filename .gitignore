@@ -37,6 +37,12 @@ logs/
 !/data/external/unit_prices/sources.json
 !/data/external/unit_prices/unit_price_references.json
 !/data/external/unit_prices/unit_price_references.csv
+# Scraped public Glück Kies price list (user-authorized 22 November 2026); no raw HTML.
+!/data/external/scraped_prices/
+/data/external/scraped_prices/*
+!/data/external/scraped_prices/README.md
+!/data/external/scraped_prices/glueck_kies_2026.json
+!/data/external/scraped_prices/glueck_kies_2026.csv
 /Challenge_A_Requirements_EN_AR.pages
 /Dataset/
 /.agents/
