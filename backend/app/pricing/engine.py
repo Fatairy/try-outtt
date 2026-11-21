@@ -156,8 +156,9 @@ def calculate_estimate(
             for observation_id, reason in selection.excluded:
                 if reason != "Andere Spezifikation":
                     record.assumptions.append(f"Ausgeschlossen {observation_id}: {reason}")
+            name = selection.accepted[0].specification if selection.accepted else material.material_key
             if not selection.accepted:
-                problems.append(f"Keine zulässigen Preise für {material.material_key}")
+                problems.append(f"Keine zulässigen Preise für {name}")
                 continue
             if selection.blocking_reason:
                 problems.append(selection.blocking_reason)
@@ -168,15 +169,15 @@ def calculate_estimate(
             prices = [o.price for o in selection.accepted]
             if len(prices) == 1:
                 if not material.confirm_point_price:
-                    problems.append(f"Einzelwert für {material.material_key} nicht als Festwert bestätigt")
+                    problems.append(f"Einzelwert für {name} nicht als Festwert bestätigt")
                     continue
                 stats = (prices[0], prices[0], prices[0])
-                record.assumptions.append(f"Einzelwert {material.material_key} als Festwert bestätigt")
+                record.assumptions.append(f"Einzelwert {name} als Festwert bestätigt")
             else:
                 stats = price_statistics(prices)
                 has_range = True
                 if len(prices) == 2:
-                    record.assumptions.append(f"{material.material_key}: kleine Stichprobe (2 Werte)")
+                    record.assumptions.append(f"{name}: kleine Stichprobe (2 Werte)")
             usage = material.consumption * (Decimal("1") + material.waste)
             for index in range(3):
                 material_totals[index] += usage * stats[index] * factor
