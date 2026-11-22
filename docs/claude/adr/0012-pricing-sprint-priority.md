@@ -1,6 +1,6 @@
 # 0012: Pricing sprint takes priority over milestone 4
 
-Status: accepted (user decision, 21 November 2026)
+Status: superseded by [0013](0013-agentic-negotiation-approach.md) (22 November 2026); originally accepted 21 November 2026. The pricing plan it cites was removed from the tree and remains in Git history (commit 2f9f37d).
 
 ## Context
 `CLAUDE.md` orders LLM checks (step 4) before risk/report (5), what-if (6) and price reference (7). The user reprioritised the evening sprint to BoQ price estimation (`docs/claude/plans/pricing-build-plan.md`), split across Person A (catalogue), B (contracts, engine, API, integration) and C (UI, project details). PDF upload is parked on `codex/pdf-upload-wip`.

@@ -11,7 +11,8 @@ an audience.
 ## Documents and current inputs
 - docs/upload_test_data.md: 15 XML and 5 XLSX upload fixtures in data/upload_tests/, with expected results and compatibility cases.
 - docs/risk_benchmarks.md: verified external labelled samples and task-fit limits; these do not replace the real-data BoQ ground truth.
-- docs/claude/README.md: START HERE. Team handover: current milestone state, ADRs (docs/claude/adr/), milestone plans (docs/claude/plans/), changelog. Update it when you change direction.
+- docs/claude/README.md: START HERE. Team handover: current state, ADRs (docs/claude/adr/), changelog. Update it when you change direction.
+- docs/agents/README.md: ACTIVE APPROACH (ADR 0013). Agentic analysis with seller/buyer price negotiation: architecture, requirements AG-01 to AG-20, milestones M0 to M7, code change plan, open decisions.
 - docs/requirements.md: extracted requirements F1.1 to F5.4 (26 total).
 - docs/check_catalouge.md: canonical check catalogue, R01-R10, L01-L06, N01-N08.
 - docs/check_catalogue.md: compatibility pointer to the canonical spelling above.
@@ -47,16 +48,9 @@ an audience.
 - Report defect accuracy as not measured until approved labels exist. Acceptance targets below remain targets.
 
 ## Order of work (binding)
-1. End-to-end slice: upload GAEB XML -> data model -> rules R01-R04
-   -> list of findings in the browser
-2. Rules R01-R10 complete, with focused rule tests and evaluation against approved reviewed-subset labels
-3. Excel import with column mapping
-4. Checks L01-L06 and N01-N08 by language model: title by title,
-   in parallel, with cache
-5. Risk score, aggregation, risk report (PDF, Excel), bidder questions
-6. What-if scenarios
-7. PDF import, price reference
-No step starts before the previous one runs and is tested.
+Milestones M0 to M7 in docs/agents/README.md section 11 (user decision 22 November 2026, ADR 0013).
+They replace the former order 1-7; steps 1-3 of that order (GAEB XML slice, rules R01-R10, Excel
+import) are done and stay in force. No milestone starts before the previous one runs and is tested.
  
 ## Technology
 - Backend: Python, FastAPI, SQLite, lxml, openpyxl, pdfplumber, Pydantic
@@ -105,7 +99,7 @@ none), confidence
   Score data/ground_truth.json only if evaluation_ready=true and approved
   judgments/coverage exist. Print found, missed and wrongly reported only
   within that coverage; otherwise state accuracy is not measured.
-- Build nothing that is not in docs/requirements.md.
+- Build nothing that is not in docs/requirements.md or the AG requirements in docs/agents/README.md.
  
 ## Acceptance targets (not yet measured)
 - Target at least 80% recall on approved positive cases in the real-data subset, once sufficient reviewed positives exist; report the actual denominator and check coverage. No fixed 25-error assumption.

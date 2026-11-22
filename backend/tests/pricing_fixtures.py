@@ -1,6 +1,6 @@
 """SYNTHETIC pricing fixtures shared by A, B and C (M0 bootstrap). Invented values only.
 
-The arithmetic example from docs/claude/plans/pricing-build-plan.md section 5: one work item,
+The arithmetic example from the former pricing build plan, section 5 (in Git history, commit 2f9f37d): one work item,
 quantity 10, material observations 100/120/150 EUR per work unit, other direct cost 40 EUR/unit,
 2 years at 3 %, overhead 0 %, risk 5 %, gross margin 10 %
 -> EP 170.44 / 195.19 / 232.32, GP 1704.40 / 1951.90 / 2323.20.

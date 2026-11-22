@@ -2,6 +2,12 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
+## Direction change: agentic analysis with seller/buyer negotiation (22 November 2026)
+- New active plan [docs/agents/README.md](../agents/README.md): Skimmer grouped by material/domain, evidence, refereed seller/buyer negotiation per group, ledger and portfolio pass, risk score; requirements AG-01 to AG-20, milestones M0 to M7, code change plan.
+- [ADR 0013](adr/0013-agentic-negotiation-approach.md) accepted; ADR 0012 marked superseded. `CLAUDE.md` order of work and document list point to the new plan.
+- Removed superseded plans: `docs/claude/plan.md`, `docs/claude/plans/` (milestone-2, milestone-3, m1-3-gap-closure, f1-4-gaeb90-import, pricing-build-plan). They remain in Git history (last at `2f9f37d`).
+- Handover README rewritten. No application code changed (one test-fixture comment repointed).
+
 ## F1.4: GAEB 90 import (D83/D84/D86) and findings-list hardening
 - GAEB 90 import (`backend/app/importers/gaeb90.py`, `parse_gaeb90`): .d83/.d84/.d86 (any case) into the common data model, encoding heuristic cp850/cp1252, rule applicability via `missing_fields` and `requires` (`rules/registry.py`, `run_rules(on_skipped=...)`). GAEB 2000 (.p8x) gives a German "nicht unterstützt" message.
 - Fixed-width primitives moved out of `scripts/extract_price_catalogue.py` into the importer; the script imports them and keeps its output byte-identical.
