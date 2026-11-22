@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deleteProject, getProject, isExcelFile, previewExcel, reviewFinding, uploadBoq } from "./api";
 import { forgetEstimate } from "./pricing/api";
 import { BoqExplorer } from "./components/BoqExplorer";
@@ -10,6 +10,10 @@ import { formatSource } from "./format";
 import { PricingPanel } from "./pricing/PricingPanel";
 import { AnalysisPanel } from "./analysis/AnalysisPanel";
 import { ProjectDetailsCard } from "./pricing/ProjectDetailsCard";
+import { CHAPTERS, chapterForView, chapterIndex, type AppView, type ChapterId } from "./story/chapters";
+import { EmptyState } from "./story/EmptyState";
+import { StoryBar } from "./story/StoryBar";
+import { navigateWithTransition, prefersReducedMotion, type Direction, type TransitionMode } from "./story/transition";
 import type { AnalysisResult, ExcelMapping, ExcelPreview, FindingReviewUpdate } from "./types";
 
 /** An Excel file whose columns are being mapped (step 1b). The browser keeps the file. */
@@ -46,7 +50,13 @@ export default function App() {
   const [heldFile, setHeldFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<"findings" | "boq" | "pricing" | "analysis">("findings");
+  const [activeView, setActiveView] = useState<AppView>("findings");
+  // Storyline: the current chapter, the CSS fallback direction and a pending scroll target.
+  const [chapter, setChapter] = useState<ChapterId>("upload");
+  const [enterDirection, setEnterDirection] = useState<Direction | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [scrollRequest, setScrollRequest] = useState(0);
+  const scrollTarget = useRef<string | null>(null);
   const [focusItemId, setFocusItemId] = useState<string | null>(null);
   const [focusQuote, setFocusQuote] = useState("");
   const [focusRevision, setFocusRevision] = useState(0);
@@ -71,8 +81,49 @@ export default function App() {
     setHeldFile(source);
     setExcelSession(null);
     setActiveView("findings");
+    setChapter("check");
+    setUploadOpen(false);
     setFocusItemId(null);
     setFocusQuote("");
+  }
+
+  // Scroll to the chapter's anchor after the view has rendered.
+  useEffect(() => {
+    const target = scrollTarget.current;
+    if (!target) return;
+    scrollTarget.current = null;
+    const element =
+      document.querySelector(`[data-story-anchor="${target}"]`) ?? document.querySelector(".story-view");
+    element?.scrollIntoView?.({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+  }, [scrollRequest]);
+
+  const currentChapter: ChapterId = result ? chapter : "upload";
+
+  /** Applies a chapter; runs inside the page transition started by the story bar. */
+  function openChapter(id: ChapterId, direction: Direction, mode: TransitionMode) {
+    const target = CHAPTERS[chapterIndex(id)];
+    setChapter(id);
+    setEnterDirection(mode === "css" ? direction : null);
+    if (target.view === null) {
+      setUploadOpen(true);
+      scrollTarget.current = "hochladen";
+    } else {
+      setActiveView(target.view);
+      scrollTarget.current = target.anchor ?? null;
+    }
+    setScrollRequest((count) => count + 1);
+  }
+
+  /** Switches a tab with the same direction-aware transition as the story bar. */
+  function changeView(view: AppView) {
+    if (view === activeView) return;
+    const next = chapterForView(view, currentChapter);
+    const direction: Direction = chapterIndex(next) >= chapterIndex(currentChapter) ? "forward" : "back";
+    navigateWithTransition((mode) => {
+      setChapter(next);
+      setActiveView(view);
+      setEnterDirection(mode === "css" ? direction : null);
+    }, direction);
   }
 
   /** Runs a request while the controls are locked; errors go to the banner. */
@@ -139,7 +190,7 @@ export default function App() {
     setFocusItemId(itemId);
     setFocusQuote(quote);
     setFocusRevision((revision) => revision + 1);
-    setActiveView("boq");
+    changeView("boq");
   }
 
   /** Saves a review and merges the stored result into the current project. Errors go to the card. */
@@ -167,6 +218,7 @@ export default function App() {
       setHeldFile(null);
       setFocusItemId(null);
       setActiveView("findings");
+      setChapter("upload");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Das Projekt konnte nicht gelöscht werden.");
     } finally {
@@ -192,6 +244,8 @@ export default function App() {
       </header>
 
       <main>
+        <StoryBar active={currentChapter} hasProject={Boolean(result)} onNavigate={openChapter} />
+
         <section className={result ? "hero compact" : "hero"}>
           <span className="eyebrow">Vom Leistungsverzeichnis zur überprüfbaren Arbeitsliste</span>
           <h1>GAEB hochladen. Formale Fehler finden.</h1>
@@ -215,9 +269,17 @@ export default function App() {
             }}
           />
         ) : !result ? (
-          uploadPanel
+          <div data-story-anchor="hochladen">
+            {uploadPanel}
+            {!busy && <EmptyState />}
+          </div>
         ) : (
-          <details className="new-upload">
+          <details
+            className="new-upload"
+            data-story-anchor="hochladen"
+            open={uploadOpen}
+            onToggle={(event) => setUploadOpen(event.currentTarget.open)}
+          >
             <summary>Anderes Leistungsverzeichnis prüfen</summary>
             {uploadPanel}
           </details>
@@ -278,7 +340,7 @@ export default function App() {
                 type="button"
                 aria-pressed={activeView === "findings"}
                 className={activeView === "findings" ? "active" : ""}
-                onClick={() => setActiveView("findings")}
+                onClick={() => changeView("findings")}
               >
                 Prüfungsergebnisse <span>{result.findings.length}</span>
               </button>
@@ -286,7 +348,7 @@ export default function App() {
                 type="button"
                 aria-pressed={activeView === "boq"}
                 className={activeView === "boq" ? "active" : ""}
-                onClick={() => setActiveView("boq")}
+                onClick={() => changeView("boq")}
               >
                 Leistungsverzeichnis <span>{result.items.length}</span>
               </button>
@@ -294,7 +356,7 @@ export default function App() {
                 type="button"
                 aria-pressed={activeView === "pricing"}
                 className={activeView === "pricing" ? "active" : ""}
-                onClick={() => setActiveView("pricing")}
+                onClick={() => changeView("pricing")}
               >
                 Preiskalkulation
               </button>
@@ -302,12 +364,18 @@ export default function App() {
                 type="button"
                 aria-pressed={activeView === "analysis"}
                 className={activeView === "analysis" ? "active" : ""}
-                onClick={() => setActiveView("analysis")}
+                onClick={() => changeView("analysis")}
               >
                 Risiko &amp; Preisband
               </button>
             </nav>
 
+            <div
+              key={activeView}
+              className="story-view"
+              data-enter={enterDirection ?? undefined}
+              onAnimationEnd={(event) => event.target === event.currentTarget && setEnterDirection(null)}
+            >
             {activeView === "findings" ? (
               <FindingsPanel
                 findings={result.findings}
@@ -320,7 +388,11 @@ export default function App() {
             ) : activeView === "pricing" ? (
               <PricingPanel key={result.project.id} projectId={result.project.id} />
             ) : activeView === "analysis" ? (
-              <AnalysisPanel key={result.project.id} projectId={result.project.id} />
+              <>
+                <AnalysisPanel key={result.project.id} projectId={result.project.id} />
+                {/* Fallback anchor for the report chapter; AnalysisPanel may define its own earlier. */}
+                <div data-story-anchor="bericht" aria-hidden="true" />
+              </>
             ) : (
               <BoqExplorer
                 key={focusRevision}
@@ -330,6 +402,7 @@ export default function App() {
                 focusQuote={focusQuote}
               />
             )}
+            </div>
           </div>
         )}
       </main>
