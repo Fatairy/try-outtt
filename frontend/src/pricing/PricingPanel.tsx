@@ -4,8 +4,13 @@ import {
   createEstimate,
   forgetEstimate,
   getEstimate,
+  acceptAgentProposal,
+  getAgentResults,
   getRecipes,
   listMaterials,
+  runAgent,
+  type AgentDecision,
+  type AgentRunResult,
   PricingApiError,
   recalledEstimate,
   rememberEstimate,
@@ -277,15 +282,73 @@ function Triplet({ value, label }: { value: Scenario | null; label: string }) {
 }
 
 interface EditorProps {
+  agent?: AgentDecision | null;
+  onAcceptProposal?: () => Promise<void>;
   recipe: CostRecipe | null;
   materials: MaterialOption[];
   onSaveRecipe: (recipe: CostRecipe | null) => Promise<void>;
   editorAvailable: boolean;
 }
 
-function ItemDetails({ item, recipe, materials, onSaveRecipe, editorAvailable }: { item: EstimateItem } & EditorProps) {
+function AgentProposal({ decision, onAccept }: { decision: AgentDecision; onAccept?: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const recipe = decision.recipe;
+  if (!recipe) return null;
+  return (
+    <div className="agent-proposal">
+      <h4>KI-Vorschlag für einen Kostenansatz (Claude Haiku 5.5, unbestätigt)</h4>
+      <ul>
+        {recipe.materials.map((material) => (
+          <li key={material.row_id}>
+            {material.consumption.replace(".", ",")} {material.unit} je LV-Einheit · {material.text}
+            {material.unit_note && <div className="review-error">{material.unit_note}</div>}
+          </li>
+        ))}
+        {recipe.labour_hours_per_unit && (
+          <li>
+            {recipe.labour_hours_per_unit.replace(".", ",")} h je LV-Einheit · {recipe.labour_text}
+          </li>
+        )}
+      </ul>
+      {recipe.reason && <p className="field-hint">Begründung: {recipe.reason}</p>}
+      <p className="field-hint">
+        Preise kommen aus der Datenbank, gerechnet wird im Code. Mit der Übernahme bestätigen Sie Verbrauch,
+        Stunden, die verwendeten Einzelwerte und dass Gerät und Transport enthalten sind.
+      </p>
+      {error && (
+        <p className="review-error" role="alert">
+          {error}
+        </p>
+      )}
+      {onAccept && (
+        <button
+          type="button"
+          className="primary-button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              await onAccept();
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : "Übernahme fehlgeschlagen.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Wird übernommen …" : "KI-Vorschlag übernehmen"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ItemDetails({ item, recipe, materials, onSaveRecipe, editorAvailable, agent, onAcceptProposal }: { item: EstimateItem } & EditorProps) {
   return (
     <div className="item-details">
+      {agent?.recipe && !recipe && <AgentProposal decision={agent} onAccept={onAcceptProposal} />}
       {editorAvailable && item.status !== "excluded" && (
         <RecipeEditor
           key={`${item.item_id}-${recipe ? "r" : "n"}`}
@@ -448,6 +511,40 @@ export function PricingPanel({
   const [materials, setMaterials] = useState<MaterialOption[]>([]);
   const [editorAvailable, setEditorAvailable] = useState(false);
   const [recipesChanged, setRecipesChanged] = useState(false);
+  const [agentResults, setAgentResults] = useState<Record<string, AgentDecision>>({});
+  const [agentRun, setAgentRun] = useState<AgentRunResult | null>(null);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentError, setAgentError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getAgentResults(projectId)
+      .then((results) => active && setAgentResults(results))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  async function startAgent() {
+    setAgentBusy(true);
+    setAgentError(null);
+    try {
+      setAgentRun(await runAgent(projectId));
+      setAgentResults(await getAgentResults(projectId));
+      setRecipesChanged(true);
+    } catch (cause) {
+      setAgentError(cause instanceof Error ? cause.message : "Der KI-Abgleich ist fehlgeschlagen.");
+    } finally {
+      setAgentBusy(false);
+    }
+  }
+
+  async function acceptProposal(itemId: string) {
+    await acceptAgentProposal(projectId, itemId);
+    setRecipes(await loadRecipes(projectId));
+    setRecipesChanged(true);
+  }
 
   useEffect(() => {
     let active = true;
@@ -625,6 +722,28 @@ export function PricingPanel({
         </div>
 
         {unavailable && <p className="info-banner">{unavailable}</p>}
+        <div className="agent-bar">
+          <button type="button" className="secondary-button" disabled={agentBusy} onClick={startAgent}>
+            {agentBusy ? "KI-Abgleich läuft … (ca. 1 Minute)" : "KI-Abgleich starten (Claude Haiku 5.5, max. 1 €)"}
+          </button>
+          <span className="field-hint">
+            Die KI ordnet Positionen gleichwertigen Datenbankzeilen zu und schlägt Kostenansätze vor. Sie nennt keine
+            Preise; Zitate werden geprüft.
+          </span>
+          {agentRun && (
+            <span className="saved-note" role="status">
+              {agentRun.matched_items} Zuordnungen, {agentRun.proposals} Vorschläge · {agentRun.calls} Aufrufe,{" "}
+              {agentRun.cached_items} aus dem Cache · Kosten {formatCurrency(agentRun.cost_eur)} von max.{" "}
+              {formatCurrency(agentRun.max_eur)}
+              {agentRun.stopped_by_cap ? " · Kostengrenze erreicht, Teilergebnis" : ""}
+            </span>
+          )}
+          {agentError && (
+            <span className="review-error" role="alert">
+              {agentError}
+            </span>
+          )}
+        </div>
         {recipesChanged && (
           <p className="info-banner" role="status">
             Kostenansatz gespeichert. Bitte <strong>Neu berechnen</strong>, um ihn in die Kalkulation zu übernehmen.
@@ -790,6 +909,8 @@ export function PricingPanel({
                               materials={materials}
                               editorAvailable={editorAvailable}
                               onSaveRecipe={(recipe) => handleSaveRecipe(item.item_id, recipe)}
+                              agent={agentResults[item.item_id] ?? null}
+                              onAcceptProposal={() => acceptProposal(item.item_id)}
                             />
                           </td>
                         </tr>

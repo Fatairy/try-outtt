@@ -410,3 +410,6 @@ footer { display: flex; justify-content: space-between; gap: 20px; width: min(13
 .reference-form label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .reference-form input { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 15px; width: 200px; }
 .reference-form label:nth-child(2) input { width: 90px; }
+.agent-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid #d9d2f3; background: var(--violet-soft); border-radius: var(--radius-sm); }
+.agent-proposal { padding: 14px 16px; border: 1px dashed var(--violet); border-radius: var(--radius-sm); background: #fbf9ff; }
+.agent-proposal h4 { margin: 0 0 8px; color: var(--violet); }

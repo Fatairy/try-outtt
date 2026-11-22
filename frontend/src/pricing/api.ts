@@ -133,3 +133,55 @@ export async function addPriceReference(projectId: string, label: string, year: 
   });
   return parse(response, pricingUnavailable);
 }
+
+/* ---------- RAG pricing agent (Claude Haiku 5.5; the model judges, prices are computed in code) ---------- */
+export interface AgentRunResult {
+  considered_items: number;
+  matched_items: number;
+  proposals: number;
+  calls: number;
+  cached_items: number;
+  cost_eur: string;
+  max_eur: string;
+  stopped_by_cap: boolean;
+  discarded_batches: number;
+  model: string;
+}
+
+export interface AgentRecipeMaterial {
+  row_id: string;
+  consumption: string;
+  unit: string;
+  text: string;
+  unit_note: string | null;
+}
+
+export interface AgentDecision {
+  item_id: string;
+  equivalent_ids: string[];
+  quotes: string[];
+  recipe: {
+    materials: AgentRecipeMaterial[];
+    labour_hours_per_unit: string | null;
+    labour_row_id: string | null;
+    labour_text: string | null;
+    reason: string;
+  } | null;
+  dropped: string[];
+}
+
+export async function runAgent(projectId: string): Promise<AgentRunResult> {
+  return parse(await fetch(`${projectPath(projectId)}/agent-run`, { method: "POST" }), pricingUnavailable);
+}
+
+export async function getAgentResults(projectId: string): Promise<Record<string, AgentDecision>> {
+  return parse(await fetch(`${projectPath(projectId)}/agent-results`), pricingUnavailable);
+}
+
+export async function acceptAgentProposal(projectId: string, itemId: string): Promise<unknown> {
+  const response = await fetch(
+    `${projectPath(projectId)}/agent-proposals/${encodeURIComponent(itemId)}/accept`,
+    { method: "POST" },
+  );
+  return parse(response, pricingUnavailable);
+}
