@@ -1,6 +1,6 @@
 # Agentic BoQ analysis and price negotiation (active approach)
 
-Status: **planned, not implemented.** Adopted 22 November 2026 by user decision ([ADR 0013](../claude/adr/0013-agentic-negotiation-approach.md)).
+Status: **backend implemented on branch `last_dance`** (see section 16); frontend in progress. Adopted 22 November 2026 by user decision ([ADR 0013](../claude/adr/0013-agentic-negotiation-approach.md)).
 This file replaces the earlier milestone plans (old `docs/claude/plan.md`, `docs/claude/plans/*`, including the pricing sprint plan); those remain in Git history only.
 Precedence on conflict: `CLAUDE.md` fixed rules > this file > `docs/requirements.md`.
 
@@ -315,3 +315,46 @@ Savings: rules and arithmetic in code, one negotiation per group, Zeuthen openin
 | Lever bands and grid steps (waste 0-15 % in 1 %, inputs ± 25 % in 5 %, g in 0.25 %) | Construction-side values to confirm with an estimator |
 | Negotiation algorithm | Zeuthen monotonic concession (user decision, 22 November 2026) |
 | Model per role | Same `BOQ_LLM_MODEL` for all roles; cheaper model for followers optional |
+
+## 16 Implementation status (branch `last_dance`)
+
+| Part | Where | State |
+|---|---|---|
+| Contracts | `backend/app/agents/contracts.py` (verbatim from `CONTRACTS.md`) | done |
+| Price model, Zeuthen engine, holds, sweep, final challenge | `backend/app/negotiation/price_model.py`, `zeuthen.py` | done, `tests/test_negotiation.py` |
+| Seller/buyer roles, ledger (shared levers, similar groups) | `negotiation/roles.py`, `ledger.py` | done |
+| Model layer (LangChain `ChatOpenAI`, structured output, retry, SQLite cache, local usage log, `NullLlm`) | `agents/llm.py` | done |
+| Skimmer sort, grouping, deep read with literal quotes | `agents/skimmer.py` | done |
+| Evidence from the SQL catalogue (LV24069 excluded), lever grids, inflation timing | `agents/evidence.py` | done |
+| LangGraph pipeline, background job | `agents/pipeline.py` | done |
+| API and Excel report | `agents/router.py` | done, `tests/test_agents_api.py` |
+| Risk score and aggregation | `risk/score.py` | done |
+| Frontend "Risiko & Preisband" | `frontend/src/analysis/` | built by a parallel subagent on `last_dance-frontend` |
+
+**Runs without a model.** Without `BOQ_LLM_API_KEY`/`BOQ_LLM_MODEL` (or with `BOQ_LLM_AGENTS=off`), every model step uses its deterministic fallback:
+- keyword sorting;
+- phrase and quantity-outlier skim;
+- negotiators that hold only code-attested values.
+
+Tests therefore need zero model calls. With a model configured, the same code paths call the model once per sort batch, once per group skim and once per concession step, and cache every answer.
+
+**v1 simplifications** (documented, not hidden):
+- One inflation lever for all components.
+- Deviating items keep their group price with a "bitte prüfen" hint instead of an extra round.
+- No portfolio pass yet (AG-11, Should).
+- No PDF export (Excel only).
+- No waste lever, since there is no evidence for one.
+- Default inputs assume 1:1 material consumption only where the material price unit equals the BoQ unit, and label it as an assumption.
+
+## 17 Parallel development with subagents
+
+The packages depend only on `CONTRACTS.md`, so they can be built at the same time:
+- each subagent gets its own Git worktree and branch;
+- its brief lists the only files it may read (contracts, plus at most 2-4 integration files);
+- it commits to its own branch (`last_dance-<package>`), and the main session merges into `last_dance` after the tests pass.
+
+Shared integration files (`backend/app/main.py`, `frontend/src/App.tsx`, `pyproject.toml`) get one owner per round to avoid conflicts. Remaining parallelisable packages:
+- portfolio pass;
+- PDF export;
+- the Playwright flow;
+- a market-collection adapter for a second allowlisted supplier.
