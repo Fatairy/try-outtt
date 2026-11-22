@@ -67,4 +67,14 @@ items of the uploaded BoQ (in_total, with text and unit)
 
 ## Progress log
 
-- 22.11.2026: plan written and approved; key stored in `.env`; work package 1 started.
+- 22.11.2026: plan written and approved; key stored in `.env` (git-ignored, file mode 600).
+- WP1 done: `anthropic` 1.17 added; live check with claude-haiku-5-5 OK (23 tokens).
+- WP2 done: `backend/app/pricing/agent.py` (retrieval, batches of 20, `messages.parse` with Pydantic
+  `BatchDecision`, cached system prompt, effort low, quote/ID/number validation, one retry, cost from
+  usage with 1 EUR cap, `agent_cache` + `agent_result` tables).
+- WP3 done: `POST /api/projects/{id}/agent-run`, `GET .../agent-results`,
+  `POST .../agent-proposals/{item_id}/accept` (proposal -> normal recipe; labour = hours x DB rate in
+  code; rows used are marked reviewed). Agent matches feed comparison prices ("KI-Abgleich (Zitate geprüft)").
+- WP5 done: `backend/tests/test_pricing_agent.py` (fake client: quotes, IDs, recipe validation, retry,
+  cache, cost cap, 503 without key). Full suite green.
+- Open: WP4 UI (button, cost display, "KI-Vorschlag übernehmen"), WP6 live run report.

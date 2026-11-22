@@ -345,7 +345,8 @@ def _attach_benchmark(record: EstimateItem, match: BenchmarkMatch) -> None:
                 delivery_basis=None,
                 date_treatment=(
                     f"Preisstand {row.effective_date[:7] if row.effective_date else 'unbekannt'}"
-                    f"{', ' + row.region if row.region else ''}, nicht hochgerechnet · Ähnlichkeit {similarity:.2f}"
+                    f"{', ' + row.region if row.region else ''}, nicht hochgerechnet · "
+                    + ("KI-Abgleich (Zitate geprüft)" if similarity == 0.0 else f"Ähnlichkeit {similarity:.2f}")
                 ),
             )
         )
