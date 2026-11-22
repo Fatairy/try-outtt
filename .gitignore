@@ -46,3 +46,8 @@ logs/
 /Challenge_A_Requirements_EN_AR.pages
 /Dataset/
 /.agents/
+# User-authorised public CC0 reference price list (South Tyrol 2017).
+!/data/external/reference_prices/
+/data/external/reference_prices/*
+!/data/external/reference_prices/README.md
+!/data/external/reference_prices/suedtirol_rpv_2017.json

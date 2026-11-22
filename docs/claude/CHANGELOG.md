@@ -2,6 +2,9 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
+## Data: South Tyrol CC0 reference prices shared (user-authorised)
+- `data/external/reference_prices/suedtirol_rpv_2017.json` (7,884 rows, CC0) and README are now tracked; narrow `.gitignore` exception. No script run needed in new checkouts.
+
 ## RAG pricing agent (Claude Haiku 5.5) – branch codex/pricing-benchmarks
 - `backend/app/pricing/agent.py` + endpoints `agent-run`, `agent-results`, `agent-proposals/{item}/accept`; UI "KI-Abgleich starten".
 - Model judges equivalence and proposes recipes only; prices/totals in code; quotes/IDs verified; one retry; 1 EUR cap; per-item cache.
