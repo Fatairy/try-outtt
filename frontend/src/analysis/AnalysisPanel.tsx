@@ -9,6 +9,7 @@ import {
   getSkimFindings,
   getStatus,
   reportXlsxUrl,
+  getCompany,
   saveCompany,
   saveGroupInputs,
   startAnalysis,
@@ -101,8 +102,9 @@ export function AnalysisPanel({ projectId, pollMs = POLL_MS }: { projectId: stri
     };
   }, [projectId]);
 
-  const running = status !== null && status.phase !== "done" && !status.error;
-  const finished = status !== null && status.phase === "done";
+  // "idle" = no run in this server session; saved results of an earlier run are still loaded.
+  const running = status !== null && status.phase !== "done" && status.phase !== "idle" && !status.error;
+  const finished = status !== null && (status.phase === "done" || status.phase === "idle");
 
   useEffect(() => {
     if (!running) return;
@@ -447,6 +449,22 @@ function CompanyForm({ projectId }: { projectId: string }) {
   const [risk, setRisk] = useState("");
   const [margin, setMargin] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+
+  // Prefill with the saved company inputs (zeros when none were saved).
+  useEffect(() => {
+    let active = true;
+    getCompany(projectId)
+      .then((saved) => {
+        if (!active || !saved) return;
+        setOverhead(fractionToPercentText(saved.overhead));
+        setRisk(fractionToPercentText(saved.risk));
+        setMargin(fractionToPercentText(saved.margin));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();

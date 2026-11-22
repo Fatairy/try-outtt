@@ -154,6 +154,24 @@ def test_model_sort_labels_are_used_and_model_quotes_are_verified():
     assert [f.quote for f in findings] == ["Kies 0/32"]
 
 
+def test_catalogue_evidence_matches_german_terms_and_gates_concrete_grade():
+    from app.agents.contracts import Group
+    from app.agents.evidence import CatalogueEvidence
+
+    rows = [("o1", "ready_mix_concrete|C25/30|XC4/XF1|F3|22", "194.00"),   # SYNTHETIC rows
+            ("o2", "ready_mix_concrete|C20/25|XC3|F3|22", "191.00")]
+    evidence = CatalogueEvidence()
+    evidence._rows = lambda sql, args: [
+        {"observation_id": r[0], "material_family": "ready_mix_concrete", "material_key": r[1], "unit": "m3",
+         "price": r[2], "effective_date": "2026-04-01"} for r in rows] if "material_supply" in sql else []
+    group = Group(group_id="g", domain=Domain.BETON, material_family="beton", work_type="liefern", unit="m3",
+                  member_ids=("1",), representative_id="1")
+    pack = evidence.pack(group, [item("1", "Beton C25/30 für Fundamente liefern und einbauen")])
+    assert [e.evidence_id for e in pack.items if e.kind is EvidenceKind.MATERIAL] == ["o1"]
+    no_grade = evidence.pack(group, [item("1", "Beton liefern und einbauen")])
+    assert not [e for e in no_grade.items if e.kind is EvidenceKind.MATERIAL]
+
+
 def _brief():
     from app.agents.contracts import ProjectBrief
     return ProjectBrief(project_name="Synthetisch", client="", description="", trades=(), titles=(), item_count=1,

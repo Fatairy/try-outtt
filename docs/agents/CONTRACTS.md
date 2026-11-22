@@ -320,10 +320,11 @@ All money and rates are decimal strings; `null` = unknown. Prefix `/api/projects
 | Method, path | Body / response |
 |---|---|
 | `POST ""` (`?wait=true` runs synchronously) | starts a run → `RunStatus {phase, done, total, calls, tokens_in, tokens_out, cache_hits, model, error}` |
-| `GET ""` | `RunStatus`; phases `rules, sort, group, skim, evidence, negotiate, followers, portfolio, risk, done` |
+| `GET ""` | `RunStatus`; `idle` = no run in this server session (saved results may exist), then `queued, load, sort, group, skim, evidence, negotiate, prices, risk, done`; `model` is a boolean |
 | `GET "/groups"` | `[{group: Group, label, members: [{item_id, oz, short_text, quantity, unit, deviation}], inputs: GroupInputs \| null, suggested_inputs: GroupInputs \| null, evidence: EvidencePack \| null, interval: Interval \| null, missing: [str]}]` |
 | `PUT "/groups/{group_id}/inputs"` | `GroupInputs` → saved `GroupInputs` |
 | `PUT "/schedule"` | `[TitleSchedule]` → saved list |
+| `GET "/company"` | saved `Company` (zeros if none) |
 | `PUT "/company"` | `Company` → saved `Company` |
 | `GET "/prices"` | `{items: [ItemPrice], titles: [{title_id, name, low, high, fair, priced, unresolved}], boq: {low, high, fair, complete, priced, unresolved} \| null}` |
 | `GET "/risk"` | `[RiskScore]` |

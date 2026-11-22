@@ -233,6 +233,7 @@ export const saveGroupInputs = (projectId: string, inputs: GroupInputs) =>
   put<GroupInputs>(`${base(projectId)}/groups/${encodeURIComponent(inputs.group_id)}/inputs`, inputs);
 export const saveSchedule = (projectId: string, schedule: TitleSchedule[]) =>
   put<TitleSchedule[]>(`${base(projectId)}/schedule`, schedule);
+export const getCompany = (projectId: string) => request<Company>(`${base(projectId)}/company`);
 export const saveCompany = (projectId: string, company: Company) =>
   put<Company>(`${base(projectId)}/company`, company);
 export const getPrices = (projectId: string) => request<Prices>(`${base(projectId)}/prices`);

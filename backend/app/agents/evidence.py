@@ -30,6 +30,16 @@ from .skimmer import canonical_unit
 
 EXCLUDED_SOURCES = ("LV24069",)
 MIN_MATCH = Decimal("0.5")
+#: Reviewed German terms -> catalogue material families (supplier price lists use English slugs).
+FAMILY_ALIASES = {
+    "transportbeton": ("ready_mix_concrete",), "beton": ("ready_mix_concrete",),
+    "mineralgemisch": ("graded_mineral_mix",), "schotter": ("graded_mineral_mix",),
+    "frostschutz": ("frostschutzkies",), "splitt": ("crushed_stone",), "brechsand": ("crushed_sand",),
+    "betonkies": ("concrete_aggregate",), "kies": ("concrete_aggregate", "frostschutzkies"),
+    "putzsand": ("plastering_sand",), "waschsand": ("washed_sand",),
+    "sand": ("washed_sand", "plastering_sand", "crushed_sand"),
+}
+GRADE = re.compile(r"\bc\s?(\d{1,2})\s?/\s?(\d{2})\b")
 BAND_STEP = Decimal("0.05")
 INFLATION_STEP = Decimal("0.0025")
 Q4 = Decimal("0.0001")
@@ -75,9 +85,20 @@ class CatalogueEvidence:
         materials = self._rows(
             "SELECT observation_id, material_family, material_key, unit, price, effective_date FROM price_observation "
             "WHERE cost_basis = 'material_supply' AND review_status = 'accepted' AND price IS NOT NULL", ())
+        text = f"{group.material_family} " + " ".join(f"{m.short_text} {m.long_text[:300]}" for m in members[:5])
+        lowered = text.lower()
+        families = {f for term, fams in FAMILY_ALIASES.items() if term in lowered for f in fams}
+        grades = {f"c{a}/{b}" for a, b in GRADE.findall(lowered)}
         scored = []
         for row in materials:
-            score = _score(wanted, tokens(f"{row['material_family'] or ''} {row['material_key'] or ''}"))
+            family, key = row["material_family"] or "", (row["material_key"] or "").lower()
+            if family in families:
+                # Specification gate: concrete only with the strength class named in the item.
+                if family == "ready_mix_concrete" and (not grades or not any(f"|{g}|" in key for g in grades)):
+                    continue
+                scored.append((Decimal("1"), row))
+                continue
+            score = _score(wanted, tokens(f"{family} {key}"))
             if score >= MIN_MATCH:
                 scored.append((score, row))
         for score, row in sorted(scored, key=lambda s: (-s[0], s[1]["observation_id"]))[: self.max_items]:

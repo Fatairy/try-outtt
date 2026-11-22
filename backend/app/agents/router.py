@@ -96,6 +96,12 @@ def put_schedule(project_id: str, body: list[TitleSchedule]) -> list[TitleSchedu
     return body
 
 
+@router.get(BASE + "/company", response_model=Company)
+def get_company(project_id: str) -> Company:
+    _result(project_id)
+    return board.get(project_id, "company", "project", Company) or Company()
+
+
 @router.put(BASE + "/company", response_model=Company)
 def put_company(project_id: str, body: Company) -> Company:
     _result(project_id)
