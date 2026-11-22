@@ -20,6 +20,12 @@ import {
   type RunStatus,
   type SkimFinding,
 } from "./api";
+import "./charts.css";
+import { ComponentBars } from "./charts/ComponentBars";
+import { NegotiationReplay } from "./charts/NegotiationReplay";
+import { PriceBand } from "./charts/PriceBand";
+import { RiskGauge } from "./charts/RiskGauge";
+import { RiskStrip } from "./charts/RiskStrip";
 
 const POLL_MS = 1500;
 
@@ -159,7 +165,7 @@ export function AnalysisPanel({ projectId, pollMs = POLL_MS }: { projectId: stri
 
       {data && (
         <>
-          <BoqCards prices={data.prices} />
+          <BoqHero prices={data.prices} risk={data.risk} />
           <GroupsTable projectId={projectId} groups={data.groups} />
           <ItemsTable data={data} />
           <FindingsList findings={data.findings} />
@@ -198,29 +204,30 @@ function RunStatusView({ status }: { status: RunStatus }) {
   );
 }
 
-function BoqCards({ prices }: { prices: Prices }) {
+function BoqHero({ prices, risk }: { prices: Prices; risk: RiskScore[] }) {
   const boq = prices.boq;
-  if (!boq) return <p>Für das LV liegt noch keine Gesamtpreisspanne vor.</p>;
+  const boqRisk = risk.find((r) => r.scope === "boq");
   return (
-    <div className="boq-cards">
-      <div className="card">
-        <span>Untere Grenze (Auftraggeber)</span>
-        <strong>{formatEuro(boq.low)}</strong>
-      </div>
-      <div className="card">
-        <span>Fairer Preis</span>
-        <strong>{formatEuro(boq.fair)}</strong>
-      </div>
-      <div className="card">
-        <span>Obere Grenze (Bieter)</span>
-        <strong>{formatEuro(boq.high)}</strong>
-      </div>
-      <div className="card">
-        <span>{boq.complete ? "Vollständige Kalkulation" : "Teilsumme"}</span>
-        <strong>
-          {boq.priced} bepreist · {boq.unresolved} offen
-        </strong>
-      </div>
+    <div className="analysis-hero">
+      <RiskGauge score={boqRisk ? boqRisk.score : null} />
+      {boq ? (
+        <div className="analysis-hero__band">
+          <PriceBand
+            variant="hero"
+            label="Preisband LV gesamt"
+            low={boq.low}
+            fair={boq.fair}
+            high={boq.high}
+            captions={{ low: "Untere Grenze (Auftraggeber)", fair: "Fairer Preis", high: "Obere Grenze (Bieter)" }}
+          />
+          <p className="analysis-hero__meta">
+            <strong>{boq.complete ? "Vollständige Kalkulation" : "Teilsumme"}</strong>
+            {`: ${boq.priced} bepreist, ${boq.unresolved} offen`}
+          </p>
+        </div>
+      ) : (
+        <p>Für das LV liegt noch keine Gesamtpreisspanne vor.</p>
+      )}
     </div>
   );
 }
@@ -317,51 +324,29 @@ function GroupDetails({ projectId, view }: { projectId: string; view: GroupView 
       {view.evidence && view.evidence.missing.length > 0 && <p>Fehlt: {view.evidence.missing.join("; ")}</p>}
 
       {interval && (
-        <>
-          <h4>Verhandlungsschritte</h4>
-          <table>
-            <thead>
-              <tr>
-                <th>Schritt</th>
-                <th>Nachgebend</th>
-                <th>Preis Bieter</th>
-                <th>Preis Auftraggeber</th>
-                <th>Bewegte Hebel</th>
-              </tr>
-            </thead>
-            <tbody>
-              {interval.steps.map((s) => (
-                <tr key={s.step}>
-                  <td>{s.step}</td>
-                  <td>{SIDE_LABELS[s.conceder] ?? s.conceder}</td>
-                  <td>{formatEuro(s.p_seller)}</td>
-                  <td>{formatEuro(s.p_buyer)}</td>
-                  <td>{s.moved.length > 0 ? s.moved.join(", ") : "–"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {(["seller", "buyer"] as const).map((side) => (
-            <div key={side}>
-              <h4>{SIDE_LABELS[side]}</h4>
-              <p>
-                Gehaltene Hebel:{" "}
-                {(interval.holds[side] ?? []).length > 0
-                  ? (interval.holds[side] ?? [])
-                      .map((h) => (h.evidence_ids.length ? `${h.lever_id} (${h.evidence_ids.join(", ")})` : h.lever_id))
-                      .join("; ")
-                  : "keine"}
-              </p>
-              {(interval.arguments[side] ?? []).length > 0 && (
+        <div className="group-charts">
+          <div>
+            <h4>Preisband (EP)</h4>
+            <PriceBand label={`Preisband ${view.label}`} low={interval.low_ep} fair={interval.fair_ep} high={interval.high_ep} />
+          </div>
+          <ComponentBars bounds={interval.component_bounds} />
+          <div>
+            <h4>Verhandlung</h4>
+            <NegotiationReplay interval={interval} />
+          </div>
+          {(["seller", "buyer"] as const).map((side) =>
+            (interval.arguments[side] ?? []).length > 0 ? (
+              <div key={side}>
+                <h4>Argumente {SIDE_LABELS[side]}</h4>
                 <ul>
                   {(interval.arguments[side] ?? []).map((a, i) => (
                     <li key={i}>{a}</li>
                   ))}
                 </ul>
-              )}
-            </div>
-          ))}
-        </>
+              </div>
+            ) : null,
+          )}
+        </div>
       )}
 
       <GroupInputsForm projectId={projectId} view={view} />
@@ -513,9 +498,16 @@ function ItemsTable({ data }: { data: AnalysisData }) {
       .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   }, [data]);
 
+  const stripCells = useMemo(() => {
+    const members = new Map(data.groups.flatMap((g) => g.members.map((m) => [m.item_id, m] as const)));
+    const scores = new Map(data.risk.filter((r) => r.scope === "item").map((r) => [r.ref_id, r.score]));
+    return data.prices.items.map((p) => ({ id: p.item_id, oz: members.get(p.item_id)?.oz ?? p.item_id, score: scores.get(p.item_id) ?? null }));
+  }, [data]);
+
   return (
     <div className="analysis-items">
       <h3>Positionen</h3>
+      <RiskStrip cells={stripCells} />
       <table>
         <thead>
           <tr>
