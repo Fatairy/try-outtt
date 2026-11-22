@@ -196,8 +196,10 @@ def negotiate(
         outcome=outcome,
         positions={side: dict(state.pos[side]) for side in Side},
         holds={side: tuple(state.holds[side]) for side in Side},
+        # Only components with a lever: an absent component is unknown, never 0.
         component_bounds={
-            c: (min(comp_b[c], comp_s[c]), max(comp_b[c], comp_s[c])) for c in Component
+            c: (min(comp_b[c], comp_s[c]), max(comp_b[c], comp_s[c]))
+            for c in Component if any(g.component is c for g in inputs.grids)
         },
         steps=tuple(steps),
         arguments={side: tuple(state.arguments[side]) for side in Side},

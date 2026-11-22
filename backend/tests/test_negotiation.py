@@ -117,6 +117,13 @@ def test_sustained_challenge_releases_a_hold():
     assert challenged.high_ep < plain.high_ep
 
 
+def test_components_without_a_lever_are_unknown_not_zero():
+    inputs = PriceInputs(group_id="g", grids=(grid("material:0:anchor", C.MATERIAL, ["80", "90"], ["e1", "e2"]),),
+                         consumption=(D("1"),), years=D("0"), company=Company())
+    result = negotiate(inputs, DET, texts=[])
+    assert set(result.component_bounds) == {C.MATERIAL}
+
+
 def test_last_step_ends_at_the_final_interval():
     result = negotiate(synthetic(), DET, texts=[])
     last = result.steps[-1]
