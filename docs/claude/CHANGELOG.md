@@ -2,6 +2,12 @@
 
 The milestone workflow prepends one entry per milestone. Manual edits get a short entry too.
 
+## RAG pricing agent (Claude Haiku 5.5) – branch codex/pricing-benchmarks
+- `backend/app/pricing/agent.py` + endpoints `agent-run`, `agent-results`, `agent-proposals/{item}/accept`; UI "KI-Abgleich starten".
+- Model judges equivalence and proposes recipes only; prices/totals in code; quotes/IDs verified; one retry; 1 EUR cap; per-item cache.
+- Live: 501-24-01 -> 0.0236 EUR, comparison-price coverage 1 -> 10 items, 3 recipe proposals; second run 0 EUR.
+- Plan, decisions, usage and limits: `docs/claude/plans/rag-pricing-agent.md`.
+
 ## Pricing: comparison prices, fuzzy matching, reference prices (branch codex/pricing-benchmarks)
 - Person A's SQLite catalogue wired into the pricing API and filled automatically from the tracked inputs (`app/pricing/bootstrap.py`).
 - Comparison prices from earlier projects and price lists (`app/pricing/benchmark.py`): same unit, same normalised numbers (15,0 = 15), fuzzy text similarity >= 0.65 (compound-aware word overlap + letter trigrams, abbreviations, cautious synonyms); same-project sources excluded. Shown separately from the bid, no margin, not escalated.

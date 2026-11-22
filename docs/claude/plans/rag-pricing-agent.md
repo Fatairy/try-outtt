@@ -1,6 +1,6 @@
 # Plan: RAG pricing agent (Claude Haiku 5.5)
 
-Status: approved by the user on 22 November 2026, implementation in progress on branch
+Status: approved 22 November 2026; **work packages 1–6 implemented** on branch
 `codex/pricing-benchmarks`. Read this first if you continue the work.
 
 ## Goal
@@ -83,4 +83,20 @@ items of the uploaded BoQ (in_total, with text and unit)
   Quality note: matches on short texts like "Leistung wie Position vor" rely on the long text; one
   proposal used a per-tonne material for an m3 item with consumption 1.0 -> unit-mismatch note added
   (`unit_note`), proposals stay confirm-only.
-- Open: WP4 UI (button, cost display, "KI-Vorschlag übernehmen"), WP6 live run report.
+- WP4 done: Preiskalkulation tab has "KI-Abgleich starten (Claude Haiku 5.5, max. 1 €)" with progress,
+  matches/proposals/calls/cache/cost display; each item shows an unconfirmed "KI-Vorschlag" with unit
+  notes and "KI-Vorschlag übernehmen" (then "Neu berechnen"). Frontend test added. 815 backend / 142
+  frontend tests green.
+
+## How to use (for teammates)
+1. Put your own key into `.env`: `ANTHROPIC_API_KEY=...` (optional `PRICING_AGENT_MODEL`, `PRICING_AGENT_MAX_EUR`).
+2. Optional: `uv run python scripts/fetch_reference_prices.py suedtirol-2017` for the CC0 reference list.
+3. Upload a BoQ -> Preiskalkulation -> Preise berechnen -> KI-Abgleich starten -> Neu berechnen.
+4. Open an item -> check the KI-Vorschlag (quotes, unit notes) -> übernehmen -> Neu berechnen.
+
+## Known limits / next steps
+- Matches on uninformative short texts ("Leistung wie Position vor") rely on the long text; review them.
+- Recipe proposals may lack unit conversions (flagged); they never enter the bid unconfirmed.
+- Retrieval is lexical/fuzzy; embeddings (e.g. Voyage) only if measured recall is too low.
+- No eval set yet: build one from user-confirmed matches before claiming accuracy.
+- Rotate the API key that was pasted in chat.
