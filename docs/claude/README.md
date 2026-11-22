@@ -5,6 +5,8 @@ Precedence on conflict: `CLAUDE.md` > `docs/requirements.md` > `Challenge_A_Requ
 
 ## Current state
 
+- RAG pricing agent (Claude Haiku 5.5, max. 1 € per file): plan and progress in [plans/rag-pricing-agent.md](plans/rag-pricing-agent.md); branch `codex/pricing-benchmarks`.
+
 - Milestone 1 (GAEB XML upload -> data model -> rules R01-R04 -> findings in browser): done, commit `17f8c6a`.
 - Milestone 2 (rules R01-R10 + evaluation against approved labels): done, see the Milestone 2 entry in [CHANGELOG.md](CHANGELOG.md) for the commit and the real-file finding counts. Plan and task status: [plan.md](plan.md).
 - Milestone 3 (Excel import with automatic column detection and manual mapping): done, see the Milestone 3 entry in [CHANGELOG.md](CHANGELOG.md) and [ADR 0008](adr/0008-excel-import-mapping.md).
