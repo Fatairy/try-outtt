@@ -8,6 +8,7 @@ import { ImportLogPanel } from "./components/ImportLogPanel";
 import { UploadPanel } from "./components/UploadPanel";
 import { formatSource } from "./format";
 import { PricingPanel } from "./pricing/PricingPanel";
+import { AnalysisPanel } from "./analysis/AnalysisPanel";
 import { ProjectDetailsCard } from "./pricing/ProjectDetailsCard";
 import type { AnalysisResult, ExcelMapping, ExcelPreview, FindingReviewUpdate } from "./types";
 
@@ -45,7 +46,7 @@ export default function App() {
   const [heldFile, setHeldFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeView, setActiveView] = useState<"findings" | "boq" | "pricing">("findings");
+  const [activeView, setActiveView] = useState<"findings" | "boq" | "pricing" | "analysis">("findings");
   const [focusItemId, setFocusItemId] = useState<string | null>(null);
   const [focusQuote, setFocusQuote] = useState("");
   const [focusRevision, setFocusRevision] = useState(0);
@@ -297,6 +298,14 @@ export default function App() {
               >
                 Preiskalkulation
               </button>
+              <button
+                type="button"
+                aria-pressed={activeView === "analysis"}
+                className={activeView === "analysis" ? "active" : ""}
+                onClick={() => setActiveView("analysis")}
+              >
+                Risiko &amp; Preisband
+              </button>
             </nav>
 
             {activeView === "findings" ? (
@@ -310,6 +319,8 @@ export default function App() {
               />
             ) : activeView === "pricing" ? (
               <PricingPanel key={result.project.id} projectId={result.project.id} />
+            ) : activeView === "analysis" ? (
+              <AnalysisPanel key={result.project.id} projectId={result.project.id} />
             ) : (
               <BoqExplorer
                 key={focusRevision}
