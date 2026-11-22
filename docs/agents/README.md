@@ -47,7 +47,7 @@ Upload → parse → RULES R01-R10 (code)
    ├─ ESTIMATOR INPUTS (user, once per group): hours/unit, logistics/unit; title schedule
    │
    ├─ NEGOTIATION per group (LangGraph subgraph):
-   │      SELLER (model) ⇄ REFEREE (code) ⇄ BUYER (model), ≤ 3 rounds, reads the LEDGER
+   │      SELLER (model) ⇄ REFEREE (code) ⇄ BUYER (model), Zeuthen concession, reads the LEDGER
    │      → per-component lower/upper bounds + justifications
    ├─ FOLLOWERS: other group items priced by code; flagged deviating items get 1 short round
    ├─ PORTFOLIO pass (model, 1 call per side): whole-BoQ fairness, top items by value
@@ -101,29 +101,72 @@ GP_s       = round(quantity × EP_s, 2)
 - **Pass B (deep read).** One batch per group (title names and the relevant preliminary remarks sent once). Returns findings (L/N checks, with literal quotes) and per item a `specificity` (specific / partial / vague) and `deviation` flag (different grade, thickness, unusual quantity). Reading by group reveals contradictions across titles (same element, different concrete grade).
 - **Propagation.** One full negotiation per group on the unit price. Code prices each member with its own quantity. Only items flagged `deviation` get one short follow-up round.
 
-## 6 Negotiation protocol
+## 6 Negotiation protocol: Zeuthen monotonic concession
 
-Each move is JSON (Pydantic): `{component, lever, value, evidence_ids, quote, argument}`. Levers per component are fixed and bounded:
+Goal: the **minimal defensible interval** `[p_B, p_S]`, the narrowest range neither side can be pushed out of without giving up an evidence-backed position. The protocol is the Monotonic Concession Protocol with the Zeuthen strategy (Zeuthen 1930; Rosenschein and Zlotkin 1994). Code runs the protocol; models only decide *which* levers to give up and *which* to hold, with evidence.
 
-| Component | Levers | Bounds |
+### 6.1 Levers (discrete, bounded grids)
+
+| Component | Levers | Grid |
 |---|---|---|
-| Material | anchor observation; waste | accepted evidence only; waste 0-15 % |
-| Manpower | hours per unit; hourly rate | estimator value ± band (default 25 %); hourly-rate evidence |
-| Logistics | transport, equipment/site per unit | estimator value ± band |
-| Inflation | g per component | `[g_min, g_max]` |
+| Material | anchor observation; waste | accepted evidence prices, sorted; waste 0-15 % in 1 % steps |
+| Manpower | hours per unit; hourly rate | estimator value ± band (default 25 %) in 5 % steps; hourly-rate evidence, sorted |
+| Logistics | transport, equipment/site per unit | estimator value ± band in 5 % steps |
+| Inflation | g per component | `[g_min, g_max]` in 0.25 % steps |
 
-Rounds (at most three, both sides in parallel per round):
-1. **Open.** Each side proposes all levers with evidence or quotes.
-2. **Challenge.** Each side may challenge opposing levers, citing contrary evidence or a quote.
-3. **Respond.** Defend (new evidence) or concede; or `hold`.
+Grids are finite, so the protocol always terminates. Ledger consistency (section 7) narrows grids before the game starts.
 
-Referee rules (code):
-- A move without valid evidence ID or locatable literal quote is rejected; the side keeps its last valid position.
-- Concessions are monotonic: the seller may only move down, the buyer only up.
-- A sustained challenge (valid contrary evidence) forces the challenged lever to the nearest defensible value.
-- The game ends when both sides hold or after round 3. The final positions are the **upper bound** (seller) and **lower bound** (buyer): the most extreme prices each side could still defend.
-- If positions cross, the gap is zero and the settled value is their meeting point.
-- **Fair price** = midpoint of the bounds (symmetric Nash bargaining solution), computed in code.
+### 6.2 Utilities and risk (code)
+
+`L` = price with every lever at its lowest grid value, `H` = price with every lever at its highest (four-component model, section 4). If `H = L` the interval is a single point and no model is called. Normalised linear utilities:
+
+```
+U_S(p) = (p − L) / (H − L)        seller
+U_B(p) = (H − p) / (H − L)        buyer
+```
+
+With current offers `p_S` (seller) and `p_B` (buyer), the Zeuthen willingness to risk conflict is
+
+```
+r_S = (p_S − p_B) / (p_S − L)        r_B = (p_S − p_B) / (H − p_B)
+```
+
+### 6.3 Algorithm
+
+```
+p_S ← H, p_B ← L                          # openings computed in code, no model call
+loop (at most 12 steps):
+    if p_B ≥ p_S: agreement at the crossing point; interval width 0; stop
+    conceder ← side with smaller r; on a tie, both concede
+    ask conceder's model (one call): ranked list of levers it gives up,
+        plus holds [{lever, evidence_ids, quote}] for levers it will not give up
+    Referee validates holds in code: a hold is valid only if the current lever value is
+        attested by the cited evidence (an observation price, an estimator input,
+        a g bound from the index) or by a literal BoQ quote that verify_quote locates
+    code applies the minimal concession: steps on the ranked, non-held levers, one grid
+        step at a time, until the risk order flips (r_conceder > r_other)
+    if no non-held lever is left to move: the conceder cannot concede → stop (conflict)
+final challenge (optional, one call per side): cite contrary evidence against an opposing hold;
+    a sustained challenge releases that hold and the loop resumes from the current offers
+result: lower bound p_B, upper bound p_S, per-lever final values, holds with evidence
+```
+
+### 6.4 Referee rules (code)
+
+- **Monotonic:** the seller's offer never rises and the buyer's never falls. Any answer that would break this is rejected.
+- **No invented numbers:** models return lever names, evidence IDs and quotes only. Grid positions and prices come from code.
+- **Invalid answer:** one retry, then the side is treated as holding nothing it cannot prove: only code-verifiable holds (estimator inputs, index bounds) remain.
+- **Minimal interval:** at a stop, each remaining gap is backed by a valid hold on each side. Narrowing the interval further would mean dropping evidence.
+
+### 6.5 Fair price
+
+The fair price is the Nash bargaining point (maximum of `U_S·U_B`, which for these utilities is `(L + H) / 2`), clamped into the final interval: `clamp((L + H)/2, p_B, p_S)`, computed in code. If Zeuthen ends in agreement, the agreement point is the result; Harsanyi (1956) showed that Zeuthen's rule leads to the Nash solution when agreement is reached. When it stops on holds, the clamped Nash point is a code-computed reference inside the interval, not a claimed equilibrium.
+
+### 6.6 Why this is cheap
+
+- Openings and concession sizes are computed in code.
+- Only the conceding side calls the model each step, often one call per step instead of two.
+- Followers (section 5) start from their group's final interval, with grids clipped to it, and usually need at most one step.
 
 ## 7 Ledger: items build on each other
 
@@ -166,7 +209,7 @@ Priorities: Must / Should / Could. Existing IDs from `docs/requirements.md` in b
 | AG-06 | Evidence pack per group from the local catalogue only; installed rates kept as plausibility check; evaluation projects excluded (F4.2) | Must |
 | AG-07 | Estimator inputs once per group (hours/unit, logistics/unit) and a title schedule (start, duration) | Must |
 | AG-08 | Four-component price model and inflation timing as in section 4, Decimal, code only (F5.1) | Must |
-| AG-09 | Seller/buyer negotiation with Referee rules of section 6; per-component bounds with justification and evidence links | Must |
+| AG-09 | Seller/buyer negotiation by the Zeuthen monotonic concession protocol of section 6, converging to the minimal defensible interval; per-component bounds with holds, evidence links and justification | Must |
 | AG-10 | Follower items priced from their group; deviating items get one short round | Must |
 | AG-11 | Ledger with frozen waves and consistency rule; portfolio pass on the whole BoQ | Should |
 | AG-12 | Risk score 0-100 per item, aggregated per title and BoQ, value-weighted (F3.1, F3.2) | Must |
@@ -188,7 +231,7 @@ Each milestone: short plan, approval, build, tests green, app trial from upload 
 | M0 | Foundation | Commit the existing `content_check/` work; shared LLM layer on langchain-openai with structured output, cache and retry; local usage callback; blackboard tables; switch pricing to `SqliteCatalogue` loaded at startup | All existing tests green; content check runs through the new layer; token log written; Preiskalkulation unchanged |
 | M1 | Skimmer and groups | Pass A, grouping, pass B per group, item cards, skip list (AG-02-05) | Real X83 produces groups and findings with verified quotes; rerun from cache uses 0 tokens |
 | M2 | Evidence and inputs | Evidence packs, evaluation-project exclusion, estimator group inputs and title schedule API and UI (AG-06, AG-07) | Every group shows evidence or an explicit "keine Belege" |
-| M3 | Referee and price model | Levers, bounds, monotonic rule, challenges, four-component computation, inflation timing; driven by scripted moves (AG-08, AG-09 code part) | Synthetic fixtures reproduce bounds exactly; no model involved |
+| M3 | Referee, price model and Zeuthen engine | Lever grids, utilities, risk, minimal concession, hold validation, termination, Nash fair price, four-component computation, inflation timing; driven by scripted lever rankings (AG-08, AG-09 code part) | Synthetic fixtures reproduce intervals exactly; protocol properties tested; no model involved |
 | M4 | Negotiators and graph | Seller/Buyer roles, skills, LangGraph subgraph, followers (AG-01, AG-09, AG-10, AG-19) | Fake-model tests green; one real run gives two justified bounds per group |
 | M5 | Ledger and portfolio | Waves, ledger summary, consistency rule, portfolio pass (AG-11) | Determinism test (same inputs, same bounds); consistency tests |
 | M6 | Risk and report | Risk score, aggregation, change-order class, report UI, Excel/PDF export, bidder questions (AG-12-15) | Report exports open; numbers match the UI |
@@ -245,15 +288,16 @@ frontend/src/analysis/      AnalysisPanel, GroupList, NegotiationView, BandChart
 |---|---|
 | Skimmer pass A | ~6k |
 | Skimmer pass B | ~35k |
-| Negotiation (~40-70 groups × ≤ 6 calls × ~0.8k) | ~120-250k |
+| Negotiation (~40-70 groups × ~4-8 single-side calls × ~0.7k) | ~110-250k |
 | Followers and portfolio | ~10-20k |
 | Rerun of the same BoQ | 0 (cache) |
 
-Savings: rules and arithmetic in code, one negotiation per group, three-round cap, records instead of transcripts, cache, optional cheaper model for followers.
+Savings: rules and arithmetic in code, one negotiation per group, Zeuthen openings and concession sizes in code with only the conceding side calling the model, 12-step cap, records instead of transcripts, cache, optional cheaper model for followers.
 
 ## 14 Tests
 
 - Every skill and every Referee rule: one hit and one non-hit test.
+- Zeuthen properties: offers are monotonic; the side with smaller risk concedes and both concede on a tie; a minimal concession flips the risk order; the protocol terminates within the cap; a stop leaves only valid holds; crossing offers give width 0; the fair price lies inside the interval; `H = L` gives a point without model calls.
 - Fake model clients for Skimmer, Seller and Buyer with scripted answers; no network in tests.
 - Arithmetic fixtures for the four-component model and inflation timing (synthetic, labelled).
 - Determinism (same inputs and ledger snapshot give the same bounds) and cache (rerun 0 tokens).
@@ -268,5 +312,6 @@ Savings: rules and arithmetic in code, one negotiation per group, three-round ca
 | Models choose evidence and bounded levers; code computes euros | Assumed accepted (keeps the `CLAUDE.md` rule) |
 | Source of hours per unit and logistics cost | Estimator enters once per group; negotiators argue within ± band |
 | Inflation timing for long projects | Midpoint of each title's execution period; no schedule → no escalation, flagged |
-| Lever bands (waste 0-15 %, inputs ± 25 %) | Construction-side values to confirm with an estimator |
+| Lever bands and grid steps (waste 0-15 % in 1 %, inputs ± 25 % in 5 %, g in 0.25 %) | Construction-side values to confirm with an estimator |
+| Negotiation algorithm | Zeuthen monotonic concession (user decision, 22 November 2026) |
 | Model per role | Same `BOQ_LLM_MODEL` for all roles; cheaper model for followers optional |

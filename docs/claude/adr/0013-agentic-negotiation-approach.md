@@ -7,6 +7,7 @@ The user directed the team to focus on the Challenge A objective instead of the 
 
 ## Decision
 - Pipeline: rules (code) → Skimmer (model, grouped by material/domain) → evidence (code) → seller/buyer negotiation per group, refereed in code → ledger across groups and a whole-BoQ portfolio pass → risk score (code). Full plan: [docs/agents/README.md](../../agents/README.md).
+- Negotiation algorithm: Zeuthen monotonic concession protocol. Code computes openings, risks and minimal concessions; models rank levers to give up and hold levers with evidence; the result is the minimal defensible interval, and the fair price is the Nash point clamped into it.
 - Price per unit from four components: materials, manpower, logistics and inflation over the execution period, plus company overhead, risk and margin.
 - Models choose evidence IDs and bounded lever values with literal quotes; code computes every euro amount. The `CLAUDE.md` fixed rule "the language model delivers no totals, shares or prices" stays in force.
 - Orchestration with LangGraph and langchain-openai on the existing `BOQ_LLM_*` provider. Tracing local only (no LangSmith upload).
