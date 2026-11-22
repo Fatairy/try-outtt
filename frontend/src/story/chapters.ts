@@ -23,7 +23,7 @@ export const CHAPTERS: readonly Chapter[] = [
   { id: "upload", title: "Hochladen", caption: "LV einlesen", view: null, needsProject: false },
   { id: "check", title: "Prüfen", caption: "Regeln und Skimmer finden Fehler", view: "findings", needsProject: true },
   { id: "group", title: "Gruppieren", caption: "ähnliche Positionen bündeln", view: "analysis", anchor: "gruppieren", needsProject: true },
-  { id: "negotiate", title: "Verhandeln", caption: "Bieter und Auftraggeber ringen um den Preis", view: "pricing", needsProject: true },
+  { id: "negotiate", title: "Verhandeln", caption: "Bieter und Auftraggeber ringen um den Preis", view: "analysis", anchor: "verhandeln", needsProject: true },
   { id: "risk", title: "Risiko", caption: "die Spanne zeigt das Risiko", view: "analysis", anchor: "risiko", needsProject: true },
   { id: "report", title: "Bericht", caption: "Ergebnis exportieren", view: "analysis", anchor: "bericht", needsProject: true },
 ];
