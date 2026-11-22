@@ -77,4 +77,10 @@ items of the uploaded BoQ (in_total, with text and unit)
   code; rows used are marked reviewed). Agent matches feed comparison prices ("KI-Abgleich (Zitate geprüft)").
 - WP5 done: `backend/tests/test_pricing_agent.py` (fake client: quotes, IDs, recipe validation, retry,
   cache, cost cap, 503 without key). Full suite green.
+- WP6 live run (501-24-01, 296 items): 114 items sent (rest without candidates or already rule-matched),
+  6 calls, **0.0236 EUR**, 74 s; 9 equivalence matches (quotes verified) + 3 recipe proposals;
+  comparison-price coverage 1 -> 10 items. Second run: 0 calls, 0 EUR (cache).
+  Quality note: matches on short texts like "Leistung wie Position vor" rely on the long text; one
+  proposal used a per-tonne material for an m3 item with consumption 1.0 -> unit-mismatch note added
+  (`unit_note`), proposals stay confirm-only.
 - Open: WP4 UI (button, cost display, "KI-Vorschlag übernehmen"), WP6 live run report.

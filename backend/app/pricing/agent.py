@@ -231,7 +231,14 @@ def validate(decision: ItemDecision, entry: ItemCandidates) -> ValidatedDecision
             if candidate is None or candidate.kind != "MATERIAL" or consumption is None:
                 result.dropped.append("Ungültiges Material im Rezeptvorschlag")
                 continue
-            materials.append({"row_id": material.row_id, "consumption": str(consumption), "unit": candidate.unit, "text": candidate.text})
+            entry_note = None
+            if _unit(candidate.unit) != _unit(entry.item.unit):
+                entry_note = (
+                    f"Einheit Material {candidate.unit} ≠ LV-Einheit {entry.item.unit}: Verbrauch muss die Umrechnung "
+                    "(z. B. Dichte, Schichtdicke) enthalten – bitte prüfen"
+                )
+            materials.append({"row_id": material.row_id, "consumption": str(consumption), "unit": candidate.unit,
+                              "text": candidate.text, "unit_note": entry_note})
         hours = _decimal(recipe.labour_hours_per_unit, Decimal("0"), Decimal("100"))
         labour = candidates.get(recipe.labour_row_id or "")
         if hours is not None and (labour is None or labour.kind != "LABOUR"):

@@ -129,3 +129,11 @@ def test_agent_endpoint_without_key_gives_german_503(client, monkeypatch):
     ).json()["project"]["id"]
     response = client.post(f"/api/projects/{project_id}/agent-run")
     assert response.status_code == 503 and "ANTHROPIC_API_KEY" in response.json()["detail"]
+
+
+def test_unit_mismatch_in_a_recipe_proposal_is_flagged():
+    e = entry()
+    e.materials[0] = Candidate("mat1", "MATERIAL", "Kies 0/16", "t", "syn")
+    result = validate(ItemDecision(item_ref="P0", recipe=RecipeProposalOut(
+        materials=[RecipeMaterialOut(row_id="mat1", consumption="1.0")], reason="x")), e)
+    assert "Umrechnung" in result.recipe["materials"][0]["unit_note"]
