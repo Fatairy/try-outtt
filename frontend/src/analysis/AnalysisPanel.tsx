@@ -165,11 +165,18 @@ export function AnalysisPanel({ projectId, pollMs = POLL_MS }: { projectId: stri
 
       {data && (
         <>
-          <BoqHero prices={data.prices} risk={data.risk} />
-          <GroupsTable projectId={projectId} groups={data.groups} />
+          {/* Story anchors (frontend/src/story/chapters.ts): risiko, gruppieren, verhandeln, bericht. */}
+          <div data-story-anchor="risiko">
+            <BoqHero prices={data.prices} risk={data.risk} />
+          </div>
+          <div data-story-anchor="gruppieren">
+            <div data-story-anchor="verhandeln">
+              <GroupsTable projectId={projectId} groups={data.groups} />
+            </div>
+          </div>
           <ItemsTable data={data} />
           <FindingsList findings={data.findings} />
-          <p>
+          <p data-story-anchor="bericht">
             <a href={reportXlsxUrl(projectId)} download>
               Risikobericht (Excel)
             </a>

@@ -113,10 +113,12 @@ def put_company(project_id: str, body: Company) -> Company:
 
 @router.get(BASE + "/prices")
 def prices(project_id: str) -> dict:
-    _result(project_id)
+    result = _result(project_id)
     totals = board.get(project_id, "totals", "project", pipeline.Totals)
+    order = {item.id: n for n, item in enumerate(result.items)}   # BoQ order, not storage-key order
+    items = sorted(board.all(project_id, "item_price", ItemPrice), key=lambda p: order.get(p.item_id, len(order)))
     return {
-        "items": [p.model_dump(mode="json") for p in board.all(project_id, "item_price", ItemPrice)],
+        "items": [p.model_dump(mode="json") for p in items],
         "titles": [t.model_dump(mode="json") for t in totals.titles] if totals else [],
         "boq": totals.boq.model_dump(mode="json") if totals else None,
     }

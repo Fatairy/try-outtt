@@ -117,6 +117,14 @@ def test_sustained_challenge_releases_a_hold():
     assert challenged.high_ep < plain.high_ep
 
 
+def test_last_step_ends_at_the_final_interval():
+    result = negotiate(synthetic(), DET, texts=[])
+    last = result.steps[-1]
+    assert (last.p_buyer, last.p_seller) == (result.low_ep, result.high_ep)
+
+
 def test_step_cap_is_respected():
     result = negotiate(synthetic(material_attest=("", "", "")), DET, texts=[], max_steps=1)
-    assert result.outcome == "cap" and len(result.steps) == 1
+    # The cap limits concession steps; one recorded defensibility sweep may follow it.
+    assert result.outcome == "cap" and len(result.steps) in (1, 2)
+    assert len(result.steps) == 1 or result.steps[-1].conceder == "both"

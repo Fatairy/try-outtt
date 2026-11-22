@@ -160,7 +160,17 @@ def negotiate(
         result = _run(state, steps, low, high, concede, max_steps)
         outcome, agreed = result
         if outcome in ("holds", "cap"):
+            before = {side: dict(state.pos[side]) for side in Side}
             _sweep(state)
+            swept = [g.lever_id for g in inputs.grids
+                     if any(before[side][g.lever_id] != state.pos[side][g.lever_id] for side in Side)]
+            if swept:
+                # Record the defensibility sweep as a step so a replay ends at the final interval.
+                p_s, p_b = state.p(Side.SELLER), state.p(Side.BUYER)
+                r_s, r_b = _risks(p_s, p_b, low, high) if p_s > p_b else (ZERO, ZERO)
+                steps.append(Step(step=len(steps) + 1, conceder="both", r_seller=r_s.quantize(Decimal("0.0001")),
+                                  r_buyer=r_b.quantize(Decimal("0.0001")), moved=tuple(swept),
+                                  p_seller=p_s, p_buyer=p_b))
             if state.p(Side.BUYER) >= state.p(Side.SELLER):
                 outcome, agreed = "agreement", state.p(Side.SELLER)
         if outcome != "holds" or challenge is None or resumed:
