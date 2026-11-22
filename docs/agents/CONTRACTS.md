@@ -319,15 +319,16 @@ All money and rates are decimal strings; `null` = unknown. Prefix `/api/projects
 
 | Method, path | Body / response |
 |---|---|
-| `POST ""` | starts a run → `RunStatus {phase, done, total, calls, tokens_in, tokens_out, cache_hits, error}` |
+| `POST ""` (`?wait=true` runs synchronously) | starts a run → `RunStatus {phase, done, total, calls, tokens_in, tokens_out, cache_hits, model, error}` |
 | `GET ""` | `RunStatus`; phases `rules, sort, group, skim, evidence, negotiate, followers, portfolio, risk, done` |
-| `GET "/groups"` | `[{group: Group, label, members: [{item_id, oz, short_text, quantity, deviation}], inputs: GroupInputs \| null, evidence: EvidencePack, interval: Interval \| null}]` |
+| `GET "/groups"` | `[{group: Group, label, members: [{item_id, oz, short_text, quantity, unit, deviation}], inputs: GroupInputs \| null, suggested_inputs: GroupInputs \| null, evidence: EvidencePack \| null, interval: Interval \| null, missing: [str]}]` |
 | `PUT "/groups/{group_id}/inputs"` | `GroupInputs` → saved `GroupInputs` |
 | `PUT "/schedule"` | `[TitleSchedule]` → saved list |
 | `PUT "/company"` | `Company` → saved `Company` |
-| `GET "/prices"` | `{items: [ItemPrice], titles: [{title_id, low, high, fair, priced, unresolved}], boq: {low, high, fair, complete}}` |
+| `GET "/prices"` | `{items: [ItemPrice], titles: [{title_id, name, low, high, fair, priced, unresolved}], boq: {low, high, fair, complete, priced, unresolved} \| null}` |
 | `GET "/risk"` | `[RiskScore]` |
-| `GET "/report.xlsx"`, `GET "/report.pdf"` | file download |
+| `GET "/findings"` | `[SkimFinding]` (Skimmer findings; rule findings stay in the existing findings API) |
+| `GET "/report.xlsx"` | file download (PDF export not yet implemented) |
 | `GET /api/dev/usage` | `[{phase, role, calls, tokens_in, tokens_out, cache_hits, ms}]` |
 
 German error messages in `detail`. 404 `"Projekt nicht gefunden."`.

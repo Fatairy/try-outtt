@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from . import project_details, service
 from .pricing import router as pricing_router
+from .agents import router as agents_router
 from .config import get_settings
 from .importers import ImportError_
 from .schemas import (
@@ -146,3 +147,4 @@ async def delete_project(project_id: str) -> Response:
 # Mounted last so the existing upload/findings routes and response shapes stay unchanged.
 project_details.setup(app)
 pricing_router.setup(app)
+agents_router.setup(app)
